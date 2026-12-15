@@ -138,6 +138,11 @@ pub async fn execute(args: SignArgs) -> Result<()> {
         (true, true) => Some(this_mac()?),
         (true, false) => Some(pick_device(args.udid).await?),
     };
+    // A phone on Wi-Fi is kept awake to the end: locked there, it dozes, closing every connection.
+    let _awake = match &device {
+        Some(device) => Some(device.kept_awake().await?),
+        None => None,
+    };
 
     match &apple {
         Some((session, team)) => {
