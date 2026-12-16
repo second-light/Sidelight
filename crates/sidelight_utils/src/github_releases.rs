@@ -154,6 +154,104 @@ pub fn read_releases(answer: &[u8], downloads: &str) -> Result<Vec<GhRelease>, R
     Ok(releases)
 }
 
+/// A file name's shape, the same across versions: its letters only, case ignored, then its ending
+/// (`Delta_1_6.ipa` and `Delta_1_7.ipa` match, `LiveContainer+SideStore.ipa` and `LiveContainer.ipa` don't).
+pub fn shape(file_name: &str) -> String {
+    let (stem, ending) = file_name.rsplit_once('.').unwrap_or((file_name, ""));
+    let letters: String = stem.chars().filter(|c| c.is_alphabetic()).collect();
+    format!("{}.{}", letters.to_lowercase(), ending.to_lowercase())
+}
+
+/// A release as the window shows it: its tag, with the page's name in front when the tag lacks it.
+pub fn release_title(page_name: &str, tag: &str) -> String {
+    match tag.to_lowercase().contains(&page_name.to_lowercase()) {
+        true => tag.into(),
+        false => format!("{page_name} {tag}"),
+    }
+}
+
+/// A file meant for an Apple TV, going by its name (the download is checked inside after).
+pub fn fits_apple_tv(file_name: &str) -> bool {
+    let lower = file_name.to_lowercase();
+    lower.ends_with(".tipa") || lower.contains("tv")
+}
+
+/// The file chosen first in the box: the first that fits the device, else the first.
+pub fn first_choice(apps: &[Asset], apple_tv: bool) -> usize {
+    apps.iter()
+        .position(|a| fits_apple_tv(&a.name) == apple_tv)
+        .unwrap_or(0)
+}
+
+fn has_app(release: &GhRelease) -> bool {
+    !release.apps.is_empty() || !release.unchecked.is_empty()
+}
+
+/// The release the Install from GitHub box offers.
+#[derive(Debug)]
+pub struct Offer<'a> {
+    pub release: &'a GhRelease,
+    /// The page puts its app out only as test versions.
+    pub tests_only: bool,
+    /// A test release newer than the full one offered, with an app.
+    pub newer_test: Option<&'a GhRelease>,
+}
+
+/// The newest release with an app (test ones only with `use_tests`, or when there's nothing else).
+pub fn offer(releases: &[GhRelease], use_tests: bool) -> Option<Offer<'_>> {
+    let with_app = |tests: bool| {
+        releases
+            .iter()
+            .position(|r| has_app(r) && (tests || !r.test))
+    };
+    match with_app(use_tests) {
+        Some(at) => Some(Offer {
+            release: &releases[at],
+            tests_only: false,
+            newer_test: releases[..at].iter().find(|r| r.test && has_app(r)),
+        }),
+        None => with_app(true).map(|at| Offer {
+            release: &releases[at],
+            tests_only: true,
+            newer_test: None,
+        }),
+    }
+}
+
+/// Where a followed app's file is in a page's releases.
+#[derive(Debug)]
+pub enum Followed<'a> {
+    File(&'a GhRelease, &'a Asset),
+    /// Its file there has no checksum: never downloaded.
+    Unchecked(&'a GhRelease),
+    /// The newest release with an app has no file of its shape.
+    NoShape(&'a GhRelease),
+    /// None of the releases read has an app.
+    NoApp,
+}
+
+/// The followed app's file: in the newest release with an app (test ones only with `use_tests`), the first file of
+/// its shape.
+pub fn followed_file<'a>(
+    releases: &'a [GhRelease],
+    use_tests: bool,
+    shape_of: &str,
+) -> Followed<'a> {
+    let Some(release) = releases
+        .iter()
+        .find(|r| has_app(r) && (use_tests || !r.test))
+    else {
+        return Followed::NoApp;
+    };
+    if let Some(asset) = release.apps.iter().find(|a| shape(&a.name) == shape_of) {
+        return Followed::File(release, asset);
+    }
+    match release.unchecked.iter().any(|name| shape(name) == shape_of) {
+        true => Followed::Unchecked(release),
+        false => Followed::NoShape(release),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +376,168 @@ mod tests {
             read_releases(b"{\"message\":\"x\"}", DOWNLOADS),
             Err(ReadError::Unreadable(_))
         ));
+    }
+
+    /// Provenance's real list, shortened: test builds first, its last full release last.
+    fn provenance() -> Vec<GhRelease> {
+        read(vec![
+            release(
+                "alpha",
+                true,
+                vec![
+                    asset("Provenance-iOS-NoExtensions.ipa", 1_000_000_000, true),
+                    asset("Provenance-iOS.ipa", 1_076_407_494, true),
+                    asset("Provenance-tvOS.ipa", 781_548_550, true),
+                ],
+            ),
+            release("ppsspp-engine-1", false, vec![]),
+            release("ppsspp-engine-2", false, vec![]),
+            release(
+                "3.3.1",
+                true,
+                vec![asset("Provenance.ipa", 1_000_000_000, true)],
+            ),
+            release(
+                "3.3.0",
+                false,
+                vec![
+                    asset("Provenance-3.3.0-iOS.ipa", 1_076_407_494, true),
+                    asset("Provenance-3.3.0-tvOS.ipa", 781_548_550, true),
+                ],
+            ),
+        ])
+    }
+
+    #[test]
+    fn shapes_match_across_versions() {
+        assert_eq!(shape("Delta_1_6.ipa"), shape("Delta_1_7.ipa"));
+        assert_eq!(
+            shape("Provenance-3.3.0-iOS.ipa"),
+            shape("Provenance-iOS.ipa")
+        );
+        assert_ne!(
+            shape("LiveContainer.ipa"),
+            shape("LiveContainer+SideStore.ipa")
+        );
+        assert_eq!(shape("App.IPA"), shape("app.ipa"));
+        assert_ne!(shape("x.tipa"), shape("x.ipa"));
+    }
+
+    #[test]
+    fn titles() {
+        assert_eq!(release_title("Provenance", "alpha"), "Provenance alpha");
+        assert_eq!(
+            release_title("LiveContainer", "3.8.0"),
+            "LiveContainer 3.8.0"
+        );
+        assert_eq!(
+            release_title("SideStore", "SideStore-0.7.0"),
+            "SideStore-0.7.0"
+        );
+    }
+
+    #[test]
+    fn provenance_offers_its_last_full_release() {
+        let list = provenance();
+        let o = offer(&list, false).unwrap();
+        assert_eq!((o.release.tag.as_str(), o.tests_only), ("3.3.0", false));
+        assert_eq!(o.newer_test.unwrap().tag, "alpha");
+        let o = offer(&list, true).unwrap();
+        assert_eq!(o.release.tag, "alpha");
+        assert!(o.newer_test.is_none());
+    }
+
+    #[test]
+    fn a_test_only_page_offers_its_tests() {
+        let list = read(vec![release(
+            "nightly",
+            true,
+            vec![
+                asset("PixelArcade-iOS.ipa", 48_200_000, true),
+                asset("PixelArcade-tvOS.ipa", 41_700_000, true),
+            ],
+        )]);
+        let o = offer(&list, false).unwrap();
+        assert_eq!((o.release.tag.as_str(), o.tests_only), ("nightly", true));
+        assert!(o.newer_test.is_none());
+    }
+
+    #[test]
+    fn no_app_anywhere() {
+        let list = read(vec![
+            release("v1", false, vec![]),
+            release("v0", false, vec![]),
+        ]);
+        assert!(offer(&list, true).is_none());
+        assert!(matches!(
+            followed_file(&list, true, &shape("A.ipa")),
+            Followed::NoApp
+        ));
+    }
+
+    #[test]
+    fn the_followed_file_is_found_by_shape() {
+        let list = provenance();
+        let ios = shape("Provenance-iOS.ipa");
+        let Followed::File(r, a) = followed_file(&list, false, &ios) else {
+            panic!()
+        };
+        assert_eq!(
+            (r.tag.as_str(), a.name.as_str()),
+            ("3.3.0", "Provenance-3.3.0-iOS.ipa")
+        );
+        let Followed::File(r, a) = followed_file(&list, true, &ios) else {
+            panic!()
+        };
+        assert_eq!(
+            (r.tag.as_str(), a.name.as_str()),
+            ("alpha", "Provenance-iOS.ipa")
+        );
+        let twice = read(vec![release(
+            "2",
+            false,
+            vec![
+                asset("App-1.ipa", 2_000, true),
+                asset("App-2.ipa", 3_000, true),
+            ],
+        )]);
+        let Followed::File(_, a) = followed_file(&twice, false, &shape("App.ipa")) else {
+            panic!()
+        };
+        assert_eq!(a.name, "App-1.ipa");
+    }
+
+    #[test]
+    fn a_newer_release_without_the_shape_is_noted() {
+        let list = read(vec![
+            release("2.0", false, vec![asset("Other.ipa", 2_000, true)]),
+            release("1.0", false, vec![asset("App.ipa", 2_000, true)]),
+        ]);
+        let Followed::NoShape(r) = followed_file(&list, false, &shape("App.ipa")) else {
+            panic!()
+        };
+        assert_eq!(r.tag, "2.0");
+    }
+
+    #[test]
+    fn a_followed_file_without_a_checksum_is_unchecked() {
+        let list = read(vec![release(
+            "2.0",
+            false,
+            vec![asset("App.ipa", 2_000, false)],
+        )]);
+        let Followed::Unchecked(r) = followed_file(&list, false, &shape("App.ipa")) else {
+            panic!()
+        };
+        assert_eq!(r.tag, "2.0");
+    }
+
+    #[test]
+    fn apple_tv_file_chosen_first() {
+        assert!(fits_apple_tv("Provenance-tvOS.ipa") && fits_apple_tv("x.tipa"));
+        assert!(!fits_apple_tv("LiveContainer.ipa"));
+        let list = provenance();
+        assert_eq!(first_choice(&list[0].apps, true), 2);
+        assert_eq!(first_choice(&list[0].apps, false), 0);
     }
 }
