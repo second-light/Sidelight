@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 
-use crate::self_update::Download;
+use crate::self_update::{Download, Source, web_client};
 pub use sidelight_store::AppVersion;
 
 /// A believable size for an app file.
@@ -286,6 +286,140 @@ pub fn judge(installed: &AppVersion, offered: &AppVersion, use_tests: bool) -> V
         Ordering::Greater => Verdict::Install,
         Ordering::Equal if use_tests => Verdict::Install,
         _ => Verdict::Leave,
+    }
+}
+
+/// GitHub's answer for one page is under a megabyte; far more is not its answer.
+const LARGEST_ANSWER: usize = 5_000_000;
+
+/// GitHub's own answer for a status, and its limit's headers.
+fn answer_state(
+    status: u16,
+    remaining: Option<&str>,
+    reset: Option<&str>,
+) -> Result<(), ReadError> {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    match status {
+        200..=299 => Ok(()),
+        404 => Err(ReadError::NotFound),
+        403 | 429 if status == 429 || remaining == Some("0") => {
+            let until = reset
+                .and_then(|r| r.parse().ok())
+                .map(|secs| UNIX_EPOCH + Duration::from_secs(secs))
+                .unwrap_or_else(|| SystemTime::now() + Duration::from_secs(3600));
+            Err(ReadError::Limit { until })
+        }
+        _ => Err(ReadError::Unreachable(format!("GitHub answered {status}"))),
+    }
+}
+
+/// The page an app file's address belongs to.
+fn page_from_download(url: &str, web: &str) -> Option<Page> {
+    let path = url.strip_prefix(web)?.strip_prefix('/')?;
+    let mut parts = path.splitn(4, '/');
+    let (owner, name) = (parts.next()?, parts.next()?);
+    let page = page_from_link(&format!("{owner}/{name}"))?;
+    (parts.next() == Some("releases") && parts.next()?.starts_with("download/")).then_some(page)
+}
+
+/// A renamed or moved page's new name, from its app files' addresses: all must agree.
+fn moved_page(answer: &[u8], web: &str) -> Result<Page, ReadError> {
+    let unreadable = |why: &str| ReadError::Unreadable(why.into());
+    let list: serde_json::Value =
+        serde_json::from_slice(answer).map_err(|_| unreadable("not JSON"))?;
+    let urls = list.as_array().into_iter().flatten().flat_map(|r| {
+        r["assets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                let name = a["name"].as_str()?;
+                is_app_file(name).then(|| a["browser_download_url"].as_str().unwrap_or_default())
+            })
+    });
+    let mut found: Option<Page> = None;
+    for url in urls {
+        let page = page_from_download(url, web).ok_or(unreadable("a file outside the page"))?;
+        match &found {
+            Some(seen) if *seen != page => return Err(unreadable("files from two pages")),
+            _ => found = Some(page),
+        }
+    }
+    found.ok_or(unreadable(
+        "the page moved and has no app files to say where",
+    ))
+}
+
+/// A page's releases, and its new name if GitHub sent the request on to a renamed page.
+#[derive(Debug)]
+pub struct Releases {
+    pub list: Vec<GhRelease>,
+    pub moved_to: Option<Page>,
+}
+
+/// Asks GitHub (or, in test builds, a made-up GitHub on this computer) for pages' releases.
+#[derive(Debug, Clone)]
+pub struct Reader {
+    api: String,
+    web: String,
+}
+
+impl Reader {
+    pub fn github() -> Self {
+        Self {
+            api: "https://api.github.com".into(),
+            web: "https://github.com".into(),
+        }
+    }
+
+    /// A made-up GitHub at `base` (test builds only).
+    pub fn local(base: &str) -> Self {
+        let base = base.trim_end_matches('/');
+        Self {
+            api: base.into(),
+            web: base.into(),
+        }
+    }
+
+    fn downloads(&self, page: &Page) -> String {
+        format!("{}/{}/releases/download/", self.web, page.path())
+    }
+
+    /// The page's newest 100 releases, in one request.
+    pub async fn releases(&self, page: &Page) -> Result<Releases, ReadError> {
+        let asked = format!("{}/repos/{}/releases?per_page=100", self.api, page.path());
+        let source = Source {
+            latest: asked.clone(),
+            downloads: self.downloads(page),
+        };
+        let unreachable = |e: reqwest::Error| ReadError::Unreachable(e.without_url().to_string());
+        let client = web_client(&source).map_err(unreachable)?;
+        let mut response = client
+            .get(&asked)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(unreachable)?;
+        let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok());
+        answer_state(
+            response.status().as_u16(),
+            header("x-ratelimit-remaining"),
+            header("x-ratelimit-reset"),
+        )?;
+        let moved = response.url().as_str() != asked;
+        let mut answer = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+            if answer.len() + chunk.len() > LARGEST_ANSWER {
+                return Err(ReadError::Unreadable("far too long".into()));
+            }
+            answer.extend_from_slice(&chunk);
+        }
+        let moved_to = match moved {
+            true => Some(moved_page(&answer, &self.web)?),
+            false => None,
+        };
+        let list = read_releases(&answer, &self.downloads(moved_to.as_ref().unwrap_or(page)))?;
+        Ok(Releases { list, moved_to })
     }
 }
 
@@ -616,5 +750,121 @@ mod tests {
             Verdict::Leave
         );
         assert_eq!(judge(&v("1.0", ""), &v("1.0.0", ""), false), Verdict::Leave);
+    }
+
+    #[test]
+    fn githubs_answers_understood() {
+        use std::time::{Duration, UNIX_EPOCH};
+        assert!(answer_state(200, Some("59"), None).is_ok());
+        assert!(matches!(
+            answer_state(404, None, None),
+            Err(ReadError::NotFound)
+        ));
+        let until = UNIX_EPOCH + Duration::from_secs(1_765_900_000);
+        assert!(matches!(answer_state(403, Some("0"), Some("1765900000")),
+            Err(ReadError::Limit { until: u }) if u == until));
+        assert!(matches!(
+            answer_state(429, None, Some("1765900000")),
+            Err(ReadError::Limit { .. })
+        ));
+        assert!(matches!(
+            answer_state(500, None, None),
+            Err(ReadError::Unreachable(_))
+        ));
+    }
+
+    #[test]
+    fn a_moved_page_is_found_from_its_files() {
+        let web = "https://github.com";
+        let p = page_from_download(
+            "https://github.com/New/Name/releases/download/v1/A.ipa",
+            web,
+        )
+        .unwrap();
+        assert_eq!(p.path(), "New/Name");
+        assert!(
+            page_from_download(
+                "https://example.com/New/Name/releases/download/v1/A.ipa",
+                web
+            )
+            .is_none()
+        );
+        let moved = |urls: &[&str]| {
+            let assets: Vec<Value> = urls
+                .iter()
+                .map(|u| json!({ "name": "A.ipa", "size": 2_000, "browser_download_url": u }))
+                .collect();
+            moved_page(
+                &serde_json::to_vec(&vec![release("1", false, assets)]).unwrap(),
+                web,
+            )
+        };
+        let new = "https://github.com/New/Name/releases/download/v1/A.ipa";
+        assert_eq!(moved(&[new, new]).unwrap().path(), "New/Name");
+        assert!(
+            moved(&[
+                new,
+                "https://github.com/Other/Name/releases/download/v1/A.ipa"
+            ])
+            .is_err()
+        );
+        assert!(moved(&[]).is_err());
+    }
+
+    #[tokio::test]
+    async fn releases_read_from_a_local_github() {
+        let body = serde_json::to_vec(&vec![json!({
+            "tag_name": "1.0", "prerelease": false, "published_at": "2026-12-14T03:00:00Z",
+            "assets": [{ "name": "A.ipa", "size": 2_000, "digest": format!("sha256:{}", "ab".repeat(32)),
+                         "browser_download_url": "PLACEHOLDER" }]
+        })]).unwrap();
+        // The file's address names the server, so the server's port is taken before the answer is made.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let body = String::from_utf8(body).unwrap().replace(
+            "PLACEHOLDER",
+            &format!("{base}/o/n/releases/download/1.0/A.ipa"),
+        );
+        let response = crate::test_web::answer("200 OK", Some(body.len()), body.as_bytes());
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await;
+            let _ = socket.write_all(&response).await;
+        });
+        let page = page_from_link("o/n").unwrap();
+        let read = Reader::local(&base).releases(&page).await.unwrap();
+        assert!(read.moved_to.is_none());
+        assert_eq!(read.list[0].apps[0].name, "A.ipa");
+    }
+
+    /// Reads five real pages (5 of GitHub's 60 requests an hour): run by hand with `--ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn reads_real_pages() {
+        for link in [
+            "LiveContainer/LiveContainer",
+            "Provenance-Emu/Provenance",
+            "SideStore/SideStore",
+            "rileytestut/Delta",
+            "arichornlover/uYouEnhanced",
+        ] {
+            let page = page_from_link(link).unwrap();
+            match Reader::github().releases(&page).await {
+                Ok(read) => match offer(&read.list, false) {
+                    Some(o) => println!(
+                        "{link}: {} ({} files, {} unchecked, tests only {}, newer test {:?})",
+                        release_title(&page.name, &o.release.tag),
+                        o.release.apps.len(),
+                        o.release.unchecked.len(),
+                        o.tests_only,
+                        o.newer_test.map(|r| &r.tag),
+                    ),
+                    None => println!("{link}: no app file"),
+                },
+                Err(e) => println!("{link}: {e}"),
+            }
+        }
     }
 }
