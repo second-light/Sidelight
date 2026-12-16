@@ -7,6 +7,7 @@ mod cgbi;
 mod device;
 pub mod device_service_setup;
 mod device_watch;
+pub mod github_releases;
 pub mod link;
 pub mod log_mask;
 mod options;
