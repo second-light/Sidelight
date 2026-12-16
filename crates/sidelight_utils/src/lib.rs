@@ -37,7 +37,7 @@ pub use options::{
 };
 pub use package::{Package, app_info_plist};
 pub use signer::Signer;
-pub use stage::{Stage, free_space, remove_left_stages};
+pub use stage::{Stage, free_space, free_space_at, remove_left_stages};
 pub use tweak::Tweak;
 
 /// `Error::PackageNotAsDescribed`'s words, for the app to find.

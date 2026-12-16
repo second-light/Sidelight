@@ -25,6 +25,7 @@ pub(crate) mod certificates;
 mod code_entry;
 mod device_service;
 pub(crate) mod general;
+mod github_link;
 mod guide;
 mod install_flow;
 mod kept_apps;
@@ -197,6 +198,11 @@ pub enum Message {
     Main(general::Message),
     Settings(settings::Message),
     Certificates(certificates::Message),
+    GitHubLink(github_link::Message),
+    /// The clipboard read for the Install from GitHub box: by its button (false), or by Cmd+V (true).
+    GitHubPaste(Option<String>, bool),
+    /// Cmd+V (Ctrl+V) on the main page.
+    PasteKey,
     Install(package::Message),
     Progress(progress::Message),
     /// The update box's buttons.
@@ -297,6 +303,8 @@ pub struct Sidelight {
     certificates: Vec<sidelight_utils::own_certificate::OwnCertificate>,
     /// The Add Certificate box, while it shows.
     add_certificate: Option<certificates::AddBox>,
+    /// The Install from GitHub box, while it shows.
+    github_link: Option<github_link::LinkBox>,
     /// The certificates Apple is being asked about now, by fingerprint.
     checking: std::collections::BTreeSet<String>,
     login_windows: HashMap<window::Id, login_window::LoginWindow>,
@@ -372,6 +380,7 @@ impl Sidelight {
                 &crate::defaults::get_data_path(),
             ),
             add_certificate: None,
+            github_link: github_link::LinkBox::preview(),
             checking: Default::default(),
             login_windows: HashMap::new(),
             install_after_sign_in: false,
@@ -656,6 +665,29 @@ impl Sidelight {
             Message::Main(message) => self.on_main(message),
             Message::Settings(message) => self.on_settings(message),
             Message::Certificates(message) => self.on_certificates(message),
+            Message::GitHubLink(message) => self.on_github_link(message),
+            Message::PasteKey => {
+                let free = matches!(self.screen, Screen::Main(_))
+                    && self.github_link.is_none()
+                    && self.add_certificate.is_none();
+                match free {
+                    true => iced::clipboard::read().map(|text| Message::GitHubPaste(text, true)),
+                    false => Task::none(),
+                }
+            }
+            Message::GitHubPaste(text, by_key) => {
+                use sidelight_utils::github_releases::page_from_link;
+                let link = text.filter(|t| page_from_link(t).is_some());
+                if by_key && link.is_none() {
+                    return Task::none();
+                }
+                let apple_tv = self.selected_device.as_ref().is_some_and(|d| d.apple_tv);
+                self.github_link = Some(github_link::LinkBox::new(
+                    apple_tv,
+                    link.unwrap_or_default(),
+                ));
+                Task::none()
+            }
             Message::Install(message) => self.on_install(message),
             Message::Progress(message) => self.on_progress(message),
             Message::Update(message) => self.on_update(message),
@@ -905,9 +937,17 @@ impl Sidelight {
         let Screen::Main(page) = &mut self.screen else {
             return Task::none();
         };
+        if let general::Message::PasteLink = message {
+            return iced::clipboard::read().map(|text| Message::GitHubPaste(text, false));
+        }
         let general::Message::Opened(app) = message else {
             return page.update(message).map(Message::Main);
         };
+        self.open_app(app)
+    }
+
+    /// The install page for `app`, as if it had been dropped on the main page.
+    fn open_app(&mut self, app: sidelight_utils::Package) -> Task<Message> {
         let mut options = SignerOptions::default();
         app.load_into_signer_options(&mut options);
         self.screen = Screen::Install(package::PackageScreen::new(Some(app), options));
@@ -915,6 +955,47 @@ impl Sidelight {
             self.let_go_of_package(); // the window was closed while it was read
         }
         Task::none()
+    }
+
+    /// The Install from GitHub box's steps: GitHub read, the file downloaded and opened, all away from the window.
+    fn on_github_link(&mut self, message: github_link::Message) -> Task<Message> {
+        use crate::background::{Threads, task};
+        use github_link::{Action, Message as Box};
+        let Some(open) = &mut self.github_link else {
+            return Task::none(); // a download's last word after Cancel
+        };
+        match open.update(message, crate::app_updates::room) {
+            Action::Nothing => Task::none(),
+            Action::Read(page) => task(
+                Threads::One,
+                move || async move { crate::app_updates::reader().releases(&page).await },
+                |read| Message::GitHubLink(Box::Read(read)),
+            ),
+            Action::Download {
+                file,
+                ending,
+                going,
+            } => github_download(file, ending, going),
+            Action::OpenFile(file) => task(
+                Threads::One,
+                move || async move {
+                    // The app is copied into its own work folder, so the download can go at once.
+                    let app =
+                        sidelight_utils::Package::new(file.clone()).map_err(|e| e.to_string());
+                    crate::app_updates::let_go(&file);
+                    app
+                },
+                |app| Message::GitHubLink(Box::Opened(app)),
+            ),
+            Action::Open(app, _follow) => {
+                self.github_link = None;
+                self.open_app(app)
+            }
+            Action::Close => {
+                self.github_link = None;
+                Task::none()
+            }
+        }
     }
 
     /// The sign-in window's own steps; at its end (signed in, or cancelled) it closes and the Apple IDs are read
@@ -978,6 +1059,14 @@ impl Sidelight {
             ) => Some(Message::TabPressed {
                 shift: modifiers.shift(),
             }),
+            (
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: Key::Character(c),
+                    modifiers,
+                    ..
+                }),
+                Status::Ignored,
+            ) if modifiers.command() && c.as_str() == "v" => Some(Message::PasteKey),
             _ => None,
         });
         // Settings asks the helper every 2 s while a sign-in waits, else every 30 s.
@@ -1064,6 +1153,9 @@ impl Sidelight {
             let add = add.view(self.look(), &self.certificates);
             return stack![base, add.map(Message::Certificates)].into();
         }
+        if let Some(link) = &self.github_link {
+            return stack![base, link.view(self.look()).map(Message::GitHubLink)].into();
+        }
         match (self.questions.front(), &self.tv_pairing, &self.update) {
             (Some(question), _, _) => stack![base, self.view_question(question)].into(),
             (None, Some(pairing), _) => {
@@ -1090,7 +1182,9 @@ impl Sidelight {
                 let row = self.sign_with_row(page);
                 return page.view(look, device, &row).map(Message::Install);
             }
-            Screen::Main(page) => page.view(look, self.scale).map(Message::Main),
+            Screen::Main(page) => page
+                .view(look, self.scale, self.github_link.is_none())
+                .map(Message::Main),
             Screen::Settings(page) => {
                 return page
                     .view(
@@ -1410,4 +1504,32 @@ fn colour_title_bar(id: window::Id, look: appearance::Look) -> Task<Message> {
         let _ = (id, look);
         Task::none()
     }
+}
+
+/// Downloads a file the Install from GitHub box chose, telling it the bytes so far and, at the end, where it is.
+fn github_download(
+    file: sidelight_utils::self_update::Download,
+    ending: String,
+    going: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Task<Message> {
+    use github_link::Message::{Done, Downloaded};
+    use iced::futures::{StreamExt, channel::mpsc};
+    let messages = iced::stream::channel(100, move |output: mpsc::Sender<Message>| async move {
+        let (tx, rx) = mpsc::unbounded::<Message>();
+        let _ = crate::background::run(crate::background::Threads::One, move || async move {
+            let (size, mut shown) = (file.size, 0);
+            let into = crate::app_updates::downloads_folder();
+            let got = crate::app_updates::fetch(&file, &ending, &into, |bytes| {
+                if bytes >= shown + 500_000 || bytes == size {
+                    shown = bytes;
+                    let _ = tx.unbounded_send(Message::GitHubLink(Done(bytes)));
+                }
+                going.load(std::sync::atomic::Ordering::Relaxed)
+            })
+            .await;
+            let _ = tx.unbounded_send(Message::GitHubLink(Downloaded(got)));
+        });
+        let _ = rx.map(Ok).forward(output).await;
+    });
+    Task::run(messages, |message| message)
 }

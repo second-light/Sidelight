@@ -81,7 +81,7 @@ pub struct GhRelease {
 }
 
 /// Why a page couldn't be read; the window has its own words for each.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum ReadError {
     #[error("not a GitHub page")]
     NotGitHub,
@@ -351,7 +351,7 @@ fn moved_page(answer: &[u8], web: &str) -> Result<Page, ReadError> {
 }
 
 /// A page's releases, and its new name if GitHub sent the request on to a renamed page.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Releases {
     pub list: Vec<GhRelease>,
     pub moved_to: Option<Page>,

@@ -2,6 +2,7 @@
 
 rust_i18n::i18n!("../../locales", fallback = "en");
 
+mod app_updates;
 mod appearance;
 mod awake;
 mod background;
