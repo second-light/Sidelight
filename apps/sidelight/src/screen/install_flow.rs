@@ -258,8 +258,8 @@ impl Sidelight {
                 );
             }
             let last = match installed {
-                Ok(notes) => {
-                    for note in notes {
+                Ok(installed) => {
+                    for note in installed.notes {
                         let _ = steps.send((note, progress::NOTE));
                     }
                     (t!("progress_complete").to_string(), 100)

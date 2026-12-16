@@ -499,8 +499,8 @@ async fn install_to(
         &steps,
     )
     .await;
-    if let Ok(notes) = &installed {
-        for note in notes {
+    if let Ok(installed) = &installed {
+        for note in &installed.notes {
             let _ = steps.send((note.clone(), crate::screen::progress::NOTE));
         }
     }
