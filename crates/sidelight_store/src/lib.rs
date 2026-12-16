@@ -2,9 +2,11 @@
 //! apps, and a few settings.
 
 mod account;
+mod app_updates;
 mod refresh;
 mod store;
 
 pub use account::{GsaAccount, account_from_session};
+pub use app_updates::AppVersion;
 pub use refresh::{RefreshApp, RefreshDevice, RemoteLink};
 pub use store::AccountStore;

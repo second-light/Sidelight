@@ -1,7 +1,10 @@
 //! An app's releases on GitHub, for apps that update from GitHub: the page a link names, its release list, the
 //! file to take and whether its version is newer. Downloads use `self_update`'s client, download and checksum.
 
+use std::cmp::Ordering;
+
 use crate::self_update::Download;
+pub use sidelight_store::AppVersion;
 
 /// A believable size for an app file.
 const SIZES: std::ops::RangeInclusive<u64> = 1_000..=20_000_000_000;
@@ -249,6 +252,40 @@ pub fn followed_file<'a>(
     match release.unchecked.iter().any(|name| shape(name) == shape_of) {
         true => Followed::Unchecked(release),
         false => Followed::NoShape(release),
+    }
+}
+
+/// Whether a downloaded version goes on the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Install,
+    Leave,
+}
+
+/// The runs of digits in a version, letters ignored ("3.8.0-beta2" is 3, 8, 0, 2).
+fn numbers(version: &str) -> Vec<u64> {
+    version
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|run| run.parse().ok())
+        .collect()
+}
+
+/// Compares two lists of numbers one by one, a missing one counting 0.
+fn compare(a: &[u64], b: &[u64]) -> Ordering {
+    (0..a.len().max(b.len()))
+        .map(|i| a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0)))
+        .find(|o| o.is_ne())
+        .unwrap_or(Ordering::Equal)
+}
+
+/// Newer installs; the same installs only with test versions on (a test build keeps its number); older never.
+pub fn judge(installed: &AppVersion, offered: &AppVersion, use_tests: bool) -> Verdict {
+    let order = compare(&numbers(&offered.short), &numbers(&installed.short))
+        .then_with(|| compare(&numbers(&offered.build), &numbers(&installed.build)));
+    match order {
+        Ordering::Greater => Verdict::Install,
+        Ordering::Equal if use_tests => Verdict::Install,
+        _ => Verdict::Leave,
     }
 }
 
@@ -539,5 +576,45 @@ mod tests {
         let list = provenance();
         assert_eq!(first_choice(&list[0].apps, true), 2);
         assert_eq!(first_choice(&list[0].apps, false), 0);
+    }
+
+    fn v(short: &str, build: &str) -> AppVersion {
+        AppVersion {
+            short: short.into(),
+            build: build.into(),
+        }
+    }
+
+    #[test]
+    fn newer_installs_same_only_for_tests_older_never() {
+        assert_eq!(
+            judge(&v("3.8.0", "1"), &v("3.9.0", "1"), false),
+            Verdict::Install
+        );
+        assert_eq!(
+            judge(&v("3.8.0", "5"), &v("3.8.0", "6"), false),
+            Verdict::Install
+        );
+        assert_eq!(
+            judge(&v("3.8.0", "6"), &v("3.8.0", "6"), false),
+            Verdict::Leave
+        );
+        assert_eq!(
+            judge(&v("3.8.0", "6"), &v("3.8.0", "6"), true),
+            Verdict::Install
+        );
+        assert_eq!(
+            judge(&v("3.9.0", "1"), &v("3.8.0", "9"), true),
+            Verdict::Leave
+        );
+        assert_eq!(
+            judge(&v("1.9", "1"), &v("1.10", "1"), false),
+            Verdict::Install
+        );
+        assert_eq!(
+            judge(&v("0.7.0", "1"), &v("0.7.0-alpha", "1"), false),
+            Verdict::Leave
+        );
+        assert_eq!(judge(&v("1.0", ""), &v("1.0.0", ""), false), Verdict::Leave);
     }
 }
