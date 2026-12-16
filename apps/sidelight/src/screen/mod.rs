@@ -367,6 +367,7 @@ impl Sidelight {
             update: update::preview().or_else(|| {
                 crate::self_update::unfinished().map(|version| update::UpdateBox {
                     version,
+                    summary: Vec::new(),
                     stage: update::Stage::Failed(t!("update_failed_installer").into()),
                 })
             }),
@@ -1218,6 +1219,7 @@ impl Sidelight {
                 {
                     self.update = Some(update::UpdateBox {
                         version: release.version.clone(),
+                        summary: update::summary_in_use(&release.summary),
                         stage: update::Stage::Offered,
                     });
                 }
@@ -1258,6 +1260,7 @@ impl Sidelight {
         }
         self.update = Some(update::UpdateBox {
             version: release.version.clone(),
+            summary: update::summary_in_use(&release.summary),
             stage: update::Stage::Offered,
         });
         if crate::self_update::first_telling(&release.version) && self.main_window.is_none() {

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-/// The most points a language keeps, and the most characters a point keeps.
+/// The most points the box shows, and the most characters a point keeps.
 pub const MOST_POINTS: usize = 3;
 const LONGEST_POINT: usize = 200;
 
@@ -27,7 +27,7 @@ impl Summary {
                 language = Some(summary.0.entry(code.to_lowercase()).or_default());
             } else if let (Some(point), Some(points)) = (line.strip_prefix('-'), &mut language) {
                 let point: String = point.trim().chars().take(LONGEST_POINT).collect();
-                if !point.is_empty() && points.len() < MOST_POINTS {
+                if !point.is_empty() {
                     points.push(point);
                 }
             }
@@ -38,10 +38,8 @@ impl Summary {
 
     /// The points in `language`, else in English, else none.
     pub fn points(&self, language: &str) -> &[String] {
-        self.0
-            .get(language)
-            .or_else(|| self.0.get("en"))
-            .map_or(&[], Vec::as_slice)
+        let points = self.0.get(language).or_else(|| self.0.get("en"));
+        points.map_or(&[], |points| &points[..points.len().min(MOST_POINTS)])
     }
 
     /// Every language with its points.
@@ -106,9 +104,10 @@ mod tests {
     }
 
     #[test]
-    fn keeps_three_points() {
+    fn shows_three_points() {
         let summary = Summary::read("<!-- update-summary\nen:\n- 1\n- 2\n- 3\n- 4\n-->");
         assert_eq!(points(&summary, "en"), ["1", "2", "3"]);
+        assert_eq!(summary.languages().next().unwrap().1.len(), 4);
     }
 
     #[test]
