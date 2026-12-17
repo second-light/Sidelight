@@ -95,6 +95,11 @@ impl LoginWindow {
         (window, opened.discard().chain(operation::focus(EMAIL)))
     }
 
+    /// Test builds' board 18 while signing in (`SIDELIGHT_PREVIEW_BUSY`).
+    pub fn preview_busy(&mut self) {
+        self.waiting = true;
+    }
+
     pub fn id(&self) -> window::Id {
         self.id
     }
@@ -108,6 +113,7 @@ impl LoginWindow {
             Message::AskCode { sms, phones, error } => {
                 self.asked = Some(Asked { sms, phones });
                 self.waiting = false;
+                self.password.clear();
                 self.code.clear();
                 self.error = error;
                 return operation::focus(CODE);
@@ -139,6 +145,7 @@ impl LoginWindow {
                 self.asked = None;
                 self.waiting = false;
                 self.code.clear();
+                self.password.clear();
                 self.error = Some(error);
                 self.answer = None;
             }
@@ -156,7 +163,7 @@ impl LoginWindow {
         Task::none()
     }
 
-    /// Starts signing in with the details typed, once both are there; the password isn't kept.
+    /// Starts signing in with the details typed, once both are there; the password stays until Apple answers.
     fn next(&mut self) -> Task<Message> {
         let email = self.email.trim().to_string();
         if email.is_empty() || self.password.is_empty() {
@@ -166,10 +173,9 @@ impl LoginWindow {
         self.waiting = true;
         self.asked = None;
         self.error = None;
-        let password = std::mem::take(&mut self.password);
         let (answer, answers) = mpsc::channel();
         self.answer = Some(answer);
-        Task::stream(sign_in(email, password, answers))
+        Task::stream(sign_in(email, self.password.clone(), answers))
     }
 
     /// The window closes; a sign-in waiting on the code step hears it has ended.
@@ -262,9 +268,14 @@ impl LoginWindow {
             let input = text_field(look, hint, value)
                 .id(id)
                 .secure(id == PASSWORD)
-                .on_input(on_input)
+                .on_input_maybe((!self.waiting).then_some(on_input))
                 .on_submit_maybe((!self.waiting).then_some(Message::Next));
-            labelled(look, label, appearance::field_ring(look, input))
+            // Faded while signing in; the focus is kept for another try.
+            let input = match self.waiting {
+                true => appearance::ringed(false, look, appearance::RADIUS, input),
+                false => appearance::field_ring(look, input),
+            };
+            labelled(look, label, input)
         };
         let mut body = column![
             Self::head(
@@ -418,6 +429,25 @@ fn sign_in(
 
 #[cfg(test)]
 mod tests {
+    use super::{LoginWindow, Message};
+
+    /// Apple's answer clears the password.
+    #[test]
+    fn password_cleared_when_apple_answers() {
+        let ask = Message::AskCode {
+            sms: false,
+            phones: Vec::new(),
+            error: None,
+        };
+        for answer in [ask, Message::Failed("refused".into())] {
+            let (mut window, _) = LoginWindow::new();
+            let _ = window.update(Message::Password("made-up".into()));
+            window.waiting = true;
+            let _ = window.update(answer);
+            assert!(window.password.is_empty());
+        }
+    }
+
     /// iced's headless renderer `()` exists only in debug builds, so release test runs leave this out.
     #[cfg(debug_assertions)]
     mod typing {
