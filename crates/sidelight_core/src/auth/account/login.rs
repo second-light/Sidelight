@@ -22,13 +22,18 @@ use crate::{AnisetteConfiguration, Error, results, routes};
 const STALE_ANISETTE: [i64; 2] = [-22410, -45061];
 
 impl Account {
-    /// A sign-in through the first route whose anisette server answers, its outcome added to the result log.
+    /// A sign-in with `ready` (anisette data fetched ahead), or through the first route whose anisette server
+    /// answers, its outcome added to the result log.
     pub async fn login(
         appleid: impl Fn() -> Result<(String, String), String>,
         code: impl Fn(TwoFactorRequest) -> Result<TwoFactorAction, String>,
         config: AnisetteConfiguration,
+        ready: Option<AnisetteData>,
     ) -> Result<Account, Error> {
-        let anisette = AnisetteData::first_answering(&config, None).await?;
+        let anisette = match ready {
+            Some(data) => data,
+            None => AnisetteData::first_answering(&config, None).await?,
+        };
         let account = Self::login_with_anisette(appleid, code, anisette).await;
         let outcome = account
             .as_ref()

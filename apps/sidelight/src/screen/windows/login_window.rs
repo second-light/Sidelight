@@ -3,12 +3,14 @@ use iced::widget::{Space, button, column, container, image, operation, row, sens
 use iced::{Element, Fill, Padding, Task, padding, window};
 use rust_i18n::t;
 use sidelight_core::AnisetteConfiguration;
+use sidelight_core::auth::anisette_data::AnisetteData;
 use sidelight_core::auth::{Account, TwoFactorAction, TwoFactorMethod, TwoFactorRequest};
 use sidelight_store::{AccountStore, GsaAccount};
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use crate::appearance::{self, INTER_SEMIBOLD, LINE, Look, balance, style};
-use crate::background::{Threads, run};
+use crate::background::{Threads, run, task};
 use crate::screen::code_entry::{self, DIGITS};
 use crate::screen::parts::{help, labelled, text_field};
 use crate::screen::plain_error::{said, sign_in_error};
@@ -24,6 +26,9 @@ const HEIGHT: f32 = 360.0 + appearance::TITLE_BAR;
 /// The page's top and bottom padding.
 const TOP: f32 = appearance::PAGE_TOP + 8.0;
 const BOTTOM: f32 = 16.0;
+/// Anisette data fetched ahead is used while younger than this, so it outlasts the steps up to the code (Apple's
+/// headers are made again after a minute).
+const AHEAD: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -46,6 +51,8 @@ pub enum Message {
     TextCode(u32),
     SignedIn(GsaAccount),
     Failed(String),
+    /// Anisette data fetched while the details are typed (none if no server answered).
+    Anisette(Option<AnisetteData>),
 }
 
 /// The code step: how the code comes and the phones a text can go to.
@@ -71,6 +78,9 @@ pub struct LoginWindow {
     /// To the sign-in under way, for the code step's answers.
     answer: Option<mpsc::Sender<Answer>>,
     height: f32,
+    /// Anisette data fetched ahead, and when it was last asked for.
+    ready: Option<AnisetteData>,
+    asked_ahead: Option<Instant>,
 }
 
 impl LoginWindow {
@@ -91,6 +101,8 @@ impl LoginWindow {
             asked: None,
             answer: None,
             height: HEIGHT,
+            ready: None,
+            asked_ahead: None,
         };
         (window, opened.discard().chain(operation::focus(EMAIL)))
     }
@@ -106,8 +118,15 @@ impl LoginWindow {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Email(email) => self.email = email,
-            Message::Password(password) => self.password = password,
+            Message::Email(email) => {
+                self.email = email;
+                return self.fetch_ahead();
+            }
+            Message::Password(password) => {
+                self.password = password;
+                return self.fetch_ahead();
+            }
+            Message::Anisette(data) => self.ready = data,
             Message::Next => return self.next(),
             Message::Cancel => return self.close(),
             Message::AskCode { sms, phones, error } => {
@@ -165,6 +184,10 @@ impl LoginWindow {
 
     /// Starts signing in with the details typed, once both are there; the password stays until Apple answers.
     fn next(&mut self) -> Task<Message> {
+        // Two presses in one turn of the window's events both send Next: only one sign-in.
+        if self.waiting {
+            return Task::none();
+        }
         let email = self.email.trim().to_string();
         if email.is_empty() || self.password.is_empty() {
             self.error = Some(t!("login_required").to_string());
@@ -175,7 +198,20 @@ impl LoginWindow {
         self.error = None;
         let (answer, answers) = mpsc::channel();
         self.answer = Some(answer);
-        Task::stream(sign_in(email, self.password.clone(), answers))
+        let ready = self.ready.take().filter(fresh);
+        Task::stream(sign_in(email, self.password.clone(), answers, ready))
+    }
+
+    /// Fetches the anisette data while the details are typed, so Next goes straight to Apple; again once it is old.
+    /// Never in the board pictures, which have no server.
+    fn fetch_ahead(&mut self) -> Task<Message> {
+        let recent = self.asked_ahead.is_some_and(|at| at.elapsed() < AHEAD);
+        if recent || crate::screen::preview::board().is_some() {
+            return Task::none();
+        }
+        self.asked_ahead = Some(Instant::now());
+        let fetch = || async { AnisetteData::first_answering(&anisette(), None).await.ok() };
+        task(Threads::One, fetch, Message::Anisette)
     }
 
     /// The window closes; a sign-in waiting on the code step hears it has ended.
@@ -393,11 +429,10 @@ fn sign_in(
     email: String,
     password: String,
     answers: mpsc::Receiver<Answer>,
+    ready: Option<AnisetteData>,
 ) -> impl futures::Stream<Item = Message> {
     let (tell, told) = futures::channel::mpsc::unbounded();
     let _ = run(Threads::One, move || async move {
-        let anisette = AnisetteConfiguration::default()
-            .set_configuration_path(crate::defaults::get_data_path());
         let details = || Ok((email.clone(), password.clone()));
         let ask = |request: TwoFactorRequest| {
             let phones = request
@@ -413,7 +448,7 @@ fn sign_in(
                 .recv()
                 .unwrap_or_else(|_| Err("Two-factor authentication cancelled".to_string()))
         };
-        let end = match Account::login(details, ask, anisette).await {
+        let end = match Account::login(details, ask, anisette(), ready).await {
             Ok(session) => {
                 match sidelight_store::account_from_session(email.clone(), session).await {
                     Ok(account) => Message::SignedIn(account),
@@ -427,9 +462,29 @@ fn sign_in(
     told
 }
 
+fn anisette() -> AnisetteConfiguration {
+    AnisetteConfiguration::default().set_configuration_path(crate::defaults::get_data_path())
+}
+
+/// Young enough to sign in with (`AHEAD`).
+fn fresh(data: &AnisetteData) -> bool {
+    data.generated_at.elapsed().is_ok_and(|age| age < AHEAD)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{LoginWindow, Message};
+
+    /// Next while signing in starts nothing and keeps the password in its box.
+    #[test]
+    fn next_while_signing_in_does_nothing() {
+        let (mut window, _) = LoginWindow::new();
+        (window.email, window.password) = ("name@example.com".into(), "made-up".into());
+        window.waiting = true;
+        let _ = window.update(Message::Next);
+        assert!(window.answer.is_none());
+        assert_eq!(window.password, "made-up");
+    }
 
     /// Apple's answer clears the password.
     #[test]
@@ -441,7 +496,7 @@ mod tests {
         };
         for answer in [ask, Message::Failed("refused".into())] {
             let (mut window, _) = LoginWindow::new();
-            let _ = window.update(Message::Password("made-up".into()));
+            window.password = "made-up".into();
             window.waiting = true;
             let _ = window.update(answer);
             assert!(window.password.is_empty());
