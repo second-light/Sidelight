@@ -1,8 +1,32 @@
 //! Apps that update from GitHub: their folders and downloads.
 
+pub(crate) mod check;
 pub(crate) mod follow;
 
 use std::path::{Path, PathBuf};
+
+/// A followed app's line in the menu.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Line {
+    UpToDate,
+    /// A newer version waits to be installed, and why.
+    Waiting {
+        version: String,
+        why: Why,
+    },
+    CouldntCheck,
+    NoApp,
+}
+
+/// Why a newer version waits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Why {
+    Reach,
+    Charging,
+    Room,
+    OtherTeam,
+    ChargeUnknown,
+}
 
 use sidelight_utils::github_releases::Reader;
 use sidelight_utils::self_update::{Download, Source, download, web_client};

@@ -23,6 +23,8 @@ pub(crate) enum Following {
 pub(crate) struct Install<'a> {
     pub udid: &'a str,
     pub device_name: &'a str,
+    pub apple_tv: bool,
+    pub name: String,
     pub original_id: String,
     pub version: AppVersion,
     pub installed_id: String,
@@ -42,6 +44,12 @@ impl<'a> Install<'a> {
         Self {
             udid: &device.udid,
             device_name: &device.name,
+            apple_tv: device.apple_tv,
+            name: options
+                .custom_name
+                .clone()
+                .or_else(|| package.get_name())
+                .unwrap_or_default(),
             original_id: package.get_bundle_identifier().unwrap_or_default(),
             version: AppVersion {
                 short: package.get_version().unwrap_or_default(),
@@ -91,6 +99,8 @@ pub(crate) fn apply(
                 }
                 app.udid = install.udid.into();
                 app.device_name = install.device_name.into();
+                app.apple_tv = install.apple_tv;
+                app.name = install.name.clone();
                 app.page = setup.page.path();
                 app.shape = sidelight_utils::github_releases::shape(&setup.file_name);
                 app.use_tests = setup.use_tests;
@@ -186,6 +196,8 @@ pub(crate) mod tests {
         Install {
             udid: "U1",
             device_name: "Phone",
+            apple_tv: false,
+            name: "Tiny".into(),
             original_id: "com.example.tiny".into(),
             version: AppVersion {
                 short: "1.2".into(),

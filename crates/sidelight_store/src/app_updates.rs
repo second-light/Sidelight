@@ -50,6 +50,10 @@ pub struct FollowedApp {
     pub id: String,
     pub udid: String,
     pub device_name: String,
+    /// The device is an Apple TV: only tvOS apps go on it.
+    pub apple_tv: bool,
+    /// The app's name, for the menu and notices.
+    pub name: String,
     /// `owner/name`.
     pub page: String,
     /// The shape of the file picked (`github_releases::shape`).
