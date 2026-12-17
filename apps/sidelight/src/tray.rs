@@ -44,9 +44,11 @@ impl Tray {
                 Icon::from_rgba(pixels, width, height).expect("the icon's pixels fill its size"),
             )
             // On the Mac, drawn in the menu bar's own colour.
-            .with_icon_as_template(true)
-            .build()
-            .expect("Failed to build tray icon");
+            .with_icon_as_template(true);
+        // On Windows a left click opens the window (subscriptions::tray); the menu comes up only on a right click.
+        #[cfg(target_os = "windows")]
+        let icon = icon.with_menu_on_left_click(false);
+        let icon = icon.build().expect("Failed to build tray icon");
         Self {
             _icon: icon,
             menu,
@@ -60,11 +62,19 @@ impl Tray {
     pub(crate) fn update(&mut self, store: &AccountStore, update: bool) {
         #[cfg(target_os = "linux")]
         {
+            let _ = self._icon.set_visible(true); // shown again if hidden (`hide`)
             (self.menu, self.lines) = (Menu::new(), Lines::default());
         }
         self.actions = self.lines.fill(&self.menu, store, update);
         #[cfg(target_os = "linux")]
         self._icon.set_menu(Some(Box::new(self.menu.clone())));
+    }
+
+    /// Linux: the icon hidden, but kept. One taken away there is only marked idle and its picture deleted: the tray
+    /// library never frees it on the message bus, so each icon made after it was another, the old ones left empty.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn hide(&mut self) {
+        let _ = self._icon.set_visible(false);
     }
 
     pub(crate) fn action(&self, id: &MenuId) -> Option<&TrayAction> {

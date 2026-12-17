@@ -13,6 +13,9 @@ Newest first. Most entries link to the document that explains how the change wor
   steps in a few short lines, with a button to the full guide on GitHub.
 - **See what's new before you update.** When a new version is out, the update box now lists what's in it in a few
   short points, in your language, with a link to the full release notes.
+- **Hide the menu bar or tray icon.** Switch off Show in Menu Bar in Settings (Show in System Tray on Windows and
+  Linux) and the icon goes away, while Sidelight keeps refreshing your apps in the background. Open Sidelight again to
+  see the window. While the icon's hidden, a Quit Sidelight button sits next to the switch.
 
 ### Changed
 - **Signing in gets to the code a little sooner.** Sidelight now fetches the anisette data while you type your
@@ -30,6 +33,9 @@ Newest first. Most entries link to the document that explains how the change wor
   some days of running no choice worked at all. The menu was made anew every 30 s: a choice made just before was
   looked up in the new menu, and each new line used up a number Windows passes on only up to 65,535. The menu is now
   made once and only its words change (on the Mac too). Phones in the menu are listed in name order.
+- On Windows, a left click on the tray icon opened the menu instead of the window. Now a left click opens Sidelight,
+  and the menu comes up on a right click. Opening Sidelight again, from the menu or by starting it a second time, also
+  brings back a minimised window.
 
 ## [1.0.2]
 

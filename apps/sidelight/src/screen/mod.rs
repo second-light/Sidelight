@@ -331,7 +331,7 @@ enum Screen {
 impl Sidelight {
     pub fn new() -> (Self, Task<Message>) {
         let store = saved_settings();
-        let tray = Tray::new(&store, false);
+        let tray = store.show_icon().then(|| Tray::new(&store, false));
         let locale = store.locale().map(str::to_string);
         if locale.is_some() {
             crate::language::use_words(locale.as_deref());
@@ -365,7 +365,7 @@ impl Sidelight {
             untrusted: Default::default(),
             wifi: Default::default(),
             service_silent_since: None,
-            tray: Some(tray),
+            tray,
             main_window,
             store: Some(store),
             certificates: sidelight_utils::own_certificate::load_all(
@@ -723,14 +723,18 @@ impl Sidelight {
                 self.update_tray();
                 Task::none()
             }
-            Message::StartedAgain => self.show_if_hidden(),
+            Message::StartedAgain => Task::done(Message::ShowWindow),
             Message::ShowWindow => {
                 crate::macos_app::show_in_dock(true);
                 match self.main_window {
-                    Some(id) => window::gain_focus(id),
+                    // winit doesn't bring a minimised window forward: it's restored first.
+                    Some(id) => window::minimize(id, false).chain(window::gain_focus(id)),
                     None => {
                         let (id, opened) = window::open(defaults::main_window());
                         self.main_window = Some(id);
+                        // Windows can open it behind the window in front: brought forward once open, as above.
+                        #[cfg(target_os = "windows")]
+                        let opened = opened.then(|id| window::gain_focus(id).chain(Task::done(id)));
                         Self::scale_of(id, opened)
                     }
                 }
