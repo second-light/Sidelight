@@ -12,12 +12,15 @@ const LONGEST_POINT: usize = 200;
 pub struct Summary(BTreeMap<String, Vec<String>>);
 
 impl Summary {
-    /// The first block in `notes`; none if there is no block or it never ends.
+    /// The first block in `notes`; none if there is no block or it never ends before another comment starts.
     pub fn read(notes: &str) -> Self {
         let Some((_, block)) = notes.split_once("<!-- update-summary") else {
             return Self::default();
         };
-        let Some((block, _)) = block.split_once("-->") else {
+        let Some((block, _)) = block
+            .split_once("-->")
+            .filter(|(block, _)| !block.contains("<!--"))
+        else {
             return Self::default();
         };
         let mut summary = Self::default();
@@ -25,8 +28,10 @@ impl Summary {
         for line in block.lines().map(str::trim) {
             if let Some(code) = line.strip_suffix(':').filter(|code| is_code(code)) {
                 language = Some(summary.0.entry(code.to_lowercase()).or_default());
-            } else if let (Some(point), Some(points)) = (line.strip_prefix('-'), &mut language) {
-                let point: String = point.trim().chars().take(LONGEST_POINT).collect();
+            } else if let (Some(point), Some(points)) = (line.strip_prefix("- "), &mut language) {
+                // One space between words, as the box wraps and cuts them.
+                let point = point.split_whitespace().collect::<Vec<_>>().join(" ");
+                let point: String = point.chars().take(LONGEST_POINT).collect();
                 if !point.is_empty() {
                     points.push(point);
                 }
@@ -142,5 +147,26 @@ mod tests {
         );
         let german_only = Summary::read("<!-- update-summary\nde:\n- Nur Deutsch\n-->");
         assert!(german_only.points("fr").is_empty());
+    }
+
+    #[test]
+    fn spaces_in_a_point_are_single() {
+        let notes = "<!-- update-summary\nen:\n- Sign  apps\twith\u{a0}your\rown certificate\n-->";
+        assert_eq!(
+            points(&Summary::read(notes), "en"),
+            ["Sign apps with your own certificate"]
+        );
+    }
+
+    #[test]
+    fn a_mistyped_end_means_none() {
+        let notes = "<!-- update-summary\nen:\n- One\n\u{2014}>\n\nFixed a crash\n<!-- a note -->";
+        assert_eq!(Summary::read(notes), Summary::default());
+    }
+
+    #[test]
+    fn only_dash_space_lines_are_points() {
+        let notes = "<!-- update-summary\nen:\n-dashed\n---\n- Kept\n-->";
+        assert_eq!(points(&Summary::read(notes), "en"), ["Kept"]);
     }
 }

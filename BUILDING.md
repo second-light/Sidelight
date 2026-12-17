@@ -109,8 +109,8 @@ so the block can still be corrected after the release is published.
 Before publishing, save the notes to a file and check the block:
 
 ```
-SIDELIGHT_TEST_SWITCHES=1 SIDELIGHT_RELEASE_NOTES=notes.md cargo test -p sidelight release_summary -- --ignored
+SIDELIGHT_TEST_SWITCHES=1 SIDELIGHT_RELEASE_NOTES="$PWD/notes.md" cargo test -p sidelight release_summary -- --ignored
 ```
 
-It fails, and says why, if a language is missing or has more than three points, or a point is too long for the box
-(one line in English, two in the other languages).
+It fails, and says why, if a language is missing or has more than three points, or a point is too long or too wide
+for the box (one line in English, two in the other languages).
