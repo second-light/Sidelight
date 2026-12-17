@@ -111,6 +111,7 @@ fn main() -> iced::Result {
 
     let (_refresher, connected) = refresh::start();
     screen::share_connected(connected);
+    let _updater = app_updates::start();
 
     #[cfg(target_os = "linux")]
     choose_renderer();

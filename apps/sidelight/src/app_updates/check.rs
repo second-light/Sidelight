@@ -112,12 +112,13 @@ fn settled(app: &FollowedApp, state: &State) -> Line {
     }
 }
 
-/// One look: each due page asked once, its apps' new files fetched, then the waiting updates installed.
+/// One look: each due page asked once, its apps' new files fetched, then the waiting updates installed. A Check Now
+/// mark lasts until its app has nothing waiting: its update installed (charging or not), or nothing new found.
 pub(crate) async fn look<W: World>(
     state: &mut State,
     world: &W,
     list: &Path,
-    marked: &HashSet<String>,
+    marked: &mut HashSet<String>,
 ) {
     let saved = AppUpdates::load(list);
     let now = Utc::now();
@@ -174,6 +175,13 @@ pub(crate) async fn look<W: World>(
     for app in saved.apps.iter().filter(|a| a.waiting.is_some()) {
         install(state, world, app, marked.contains(&app.id)).await;
     }
+    let saved = AppUpdates::load(list);
+    marked.retain(|id| {
+        saved
+            .apps
+            .iter()
+            .any(|a| &a.id == id && a.waiting.is_some())
+    });
 }
 
 /// An app's page read: the file it follows fetched if it's new.
@@ -315,16 +323,16 @@ async fn install<W: World>(state: &mut State, world: &W, app: &FollowedApp, now_
             state.lines.insert(app.id.clone(), Line::UpToDate);
         }
         Ok(Done::NotYet(why)) => {
+            if why == Why::ByHand {
+                state.retry.insert(app.id.clone(), next_try(wait));
+            }
             state
                 .lines
                 .insert(app.id.clone(), Line::Waiting { version, why });
         }
         Err(e) => {
-            let last = wait.map(|(_, w)| w);
-            let next = last.map_or(RETRY_AFTER, |w| (w * 2).min(RETRY_MAX));
-            state
-                .retry
-                .insert(app.id.clone(), (Instant::now() + next, next));
+            let (at, next) = next_try(wait);
+            state.retry.insert(app.id.clone(), (at, next));
             log::warn!("{} on {}: {e}", app.name, app.device_name);
             world.notice(&t!(
                 "notice_update_failed",
@@ -343,6 +351,12 @@ async fn install<W: World>(state: &mut State, world: &W, app: &FollowedApp, now_
             );
         }
     }
+}
+
+/// When to try again after a failure: 30 minutes, then twice the last wait, up to 6 hours.
+fn next_try(last: Option<(Instant, Duration)>) -> (Instant, Duration) {
+    let next = last.map_or(RETRY_AFTER, |(_, w)| (w * 2).min(RETRY_MAX));
+    (Instant::now() + next, next)
 }
 
 /// The first wait after a failed install, doubling up to the longest.
@@ -523,9 +537,9 @@ pub(crate) mod tests {
         let list = list_with(&dir, vec![followed("a", "U1"), followed("b", "U2")]);
         let fake = answered(listed(&[("1.0", false, &[("Tiny.ipa", Some("a"))])]));
         let mut state = after_first_minute();
-        run(look(&mut state, &fake, &list, &HashSet::new()));
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
         assert_eq!(*fake.pages.borrow(), ["o/n"]);
-        run(look(&mut state, &fake, &list, &HashSet::new())); // within ten minutes: not asked
+        run(look(&mut state, &fake, &list, &mut HashSet::new())); // within ten minutes: not asked
         assert_eq!(fake.pages.borrow().len(), 1);
         assert_eq!(state.lines["a"], Line::UpToDate);
     }
@@ -539,7 +553,7 @@ pub(crate) mod tests {
         let until = SystemTime::now() + Duration::from_secs(3600);
         *fake.answer.borrow_mut() = Some(Err(ReadError::Limit { until }));
         let mut state = after_first_minute();
-        run(look(&mut state, &fake, &list, &HashSet::new()));
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
         assert_eq!(
             fake.pages.borrow().len(),
             1,
@@ -565,7 +579,7 @@ pub(crate) mod tests {
             &mut after_first_minute(),
             &fake,
             &list,
-            &HashSet::new(),
+            &mut HashSet::new(),
         ));
         assert!(fake.fetched.borrow().is_empty());
     }
@@ -581,7 +595,7 @@ pub(crate) mod tests {
                 &mut after_first_minute(),
                 &fake,
                 &list,
-                &HashSet::new(),
+                &mut HashSet::new(),
             ));
             let app = AppUpdates::load(&list).apps.remove(0);
             assert_eq!(
@@ -589,7 +603,7 @@ pub(crate) mod tests {
                 ("bb".repeat(32), "1.1".into())
             );
             let mut state = after_first_minute();
-            run(look(&mut state, &fake, &list, &HashSet::new()));
+            run(look(&mut state, &fake, &list, &mut HashSet::new()));
             assert_eq!(fake.fetched.borrow().len(), 1, "{outcome:?}");
             let notices = fake.notices.borrow().len();
             assert_eq!(
@@ -610,7 +624,7 @@ pub(crate) mod tests {
             &mut after_first_minute(),
             &fake,
             &list,
-            &HashSet::new(),
+            &mut HashSet::new(),
         ));
         assert_eq!(AppUpdates::load(&list).apps[0].last_sha256, "aa".repeat(32));
         *fake.fetch.borrow_mut() = None;
@@ -618,7 +632,7 @@ pub(crate) mod tests {
             &mut after_first_minute(),
             &fake,
             &list,
-            &HashSet::new(),
+            &mut HashSet::new(),
         ));
         assert_eq!(fake.fetched.borrow().len(), 2);
     }
@@ -630,7 +644,7 @@ pub(crate) mod tests {
         let before = AppUpdates::load(&list).apps;
         let fake = answered(listed(&[("2.0", false, &[])]));
         let mut state = after_first_minute();
-        run(look(&mut state, &fake, &list, &HashSet::new()));
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
         assert_eq!(state.lines["a"], Line::NoApp);
         let mut after = AppUpdates::load(&list).apps;
         after[0].checked_at = None;
@@ -646,7 +660,7 @@ pub(crate) mod tests {
             &mut after_first_minute(),
             &fake,
             &list,
-            &HashSet::new(),
+            &mut HashSet::new(),
         ));
         assert_eq!(
             AppUpdates::load(&list).apps[0].noticed.as_deref(),
@@ -656,7 +670,7 @@ pub(crate) mod tests {
             &mut after_first_minute(),
             &fake,
             &list,
-            &HashSet::new(),
+            &mut HashSet::new(),
         ));
         assert_eq!(fake.notices.borrow().len(), 1);
         assert!(fake.fetched.borrow().is_empty());
@@ -668,9 +682,80 @@ pub(crate) mod tests {
         let list = list_with(&dir, vec![followed("a", "U1")]);
         let fake = answered(listed(&[("2.0", false, &[("Tiny.ipa", None)])]));
         let mut state = after_first_minute();
-        run(look(&mut state, &fake, &list, &HashSet::new()));
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
         assert_eq!(state.lines["a"], Line::CouldntCheck);
         assert!(fake.fetched.borrow().is_empty());
+    }
+
+    /// `o/n`'s list with 1.1 new, fetched as waiting in a file of its own.
+    fn one_waiting(name: &str) -> (PathBuf, Fake) {
+        let dir = scratch(name);
+        let list = list_with(&dir, vec![followed("a", "U1")]);
+        let fake = answered(listed(&[("1.1", false, &[("Tiny.ipa", Some("b"))])]));
+        *fake.fetch.borrow_mut() = Some(Ok(Some(Waiting {
+            file: dir.join("bb.ipa"),
+            sha256: "bb".repeat(32),
+            tag: "1.1".into(),
+            date: "2026-12-16".into(),
+            version: sidelight_store::AppVersion {
+                short: "1.1".into(),
+                build: "2".into(),
+            },
+        })));
+        (list, fake)
+    }
+
+    #[test]
+    fn failure_retried_doubling_to_six_hours() {
+        let (list, fake) = one_waiting("retry");
+        *fake.install.borrow_mut() = Some(Err("the device said no".into()));
+        let mut state = after_first_minute();
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            run(look(&mut state, &fake, &list, &mut HashSet::new()));
+            let (at, wait) = state.retry["a"];
+            waits.push(wait.as_secs() / 60);
+            state.retry.insert("a".into(), (at - wait, wait)); // the wait passed
+        }
+        assert_eq!(waits, [30, 60, 120, 240, 360, 360]);
+        assert_eq!(fake.installs.get(), 6);
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
+        state.retry.get_mut("a").unwrap().0 = Instant::now() + Duration::from_secs(60);
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
+        assert_eq!(fake.installs.get(), 7, "not tried again before its wait");
+    }
+
+    #[test]
+    fn a_question_waits_like_a_failure_without_its_notice() {
+        let (list, fake) = one_waiting("by-hand");
+        *fake.install.borrow_mut() = Some(Ok(Done::NotYet(Why::ByHand)));
+        let mut state = after_first_minute();
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
+        assert_eq!(state.retry["a"].1, RETRY_AFTER);
+        assert!(fake.notices.borrow().is_empty());
+    }
+
+    #[test]
+    fn check_now_mark_lasts_until_its_install() {
+        let (list, fake) = one_waiting("mark");
+        *fake.install.borrow_mut() = Some(Ok(Done::NotYet(Why::Reach)));
+        let mut marked = HashSet::from(["a".to_string()]);
+        run(look(
+            &mut State::new(Instant::now()),
+            &fake,
+            &list,
+            &mut marked,
+        ));
+        assert!(marked.contains("a"), "still out of reach: the mark stays");
+        *fake.install.borrow_mut() = Some(Ok(Done::Updated));
+        AppUpdates::change(&list, |l| l.apps[0].waiting = None).unwrap(); // as the install leaves it
+        run(look(
+            &mut State::new(Instant::now()),
+            &fake,
+            &list,
+            &mut marked,
+        ));
+        assert!(marked.is_empty());
     }
 
     #[test]
@@ -688,7 +773,7 @@ pub(crate) mod tests {
             &mut after_first_minute(),
             &fake,
             &list,
-            &HashSet::new(),
+            &mut HashSet::new(),
         ));
         assert_eq!(AppUpdates::load(&list).apps[0].page, "new-owner/n");
     }

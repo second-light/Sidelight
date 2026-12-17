@@ -3,6 +3,7 @@
 pub(crate) mod check;
 pub(crate) mod fetch;
 pub(crate) mod follow;
+pub(crate) mod install;
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +28,10 @@ pub(crate) enum Why {
     Room,
     OtherTeam,
     ChargeUnknown,
+    /// The Apple ID that installed it is signed out, or Apple has stopped it signing.
+    SignIn,
+    /// The install met a question: it's to be installed from the window.
+    ByHand,
 }
 
 use sidelight_utils::github_releases::Reader;
@@ -118,5 +123,176 @@ pub(crate) fn let_go_in(list: &Path, file: &Path) {
     let mut waited = list.apps.iter().filter_map(|a| a.waiting.as_ref());
     if !waited.any(|w| w.file == file) {
         let _ = std::fs::remove_file(file);
+    }
+}
+
+// ---- The updater: a look each minute on a thread of its own ----
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use sidelight_store::{AppUpdates, FollowedApp, Waiting};
+use sidelight_utils::github_releases::{Asset, GhRelease, Page, ReadError, Releases};
+
+/// Between looks.
+const LOOK_GAP: Duration = Duration::from_secs(60);
+
+/// Apps whose update Check Now asked for, and whether a look should start at once.
+static MARKED: Mutex<(Vec<String>, bool)> = Mutex::new((Vec::new(), false));
+static WAKE: Condvar = Condvar::new();
+/// The menu's lines from the last look, by app.
+static LINES: Mutex<Option<HashMap<String, Line>>> = Mutex::new(None);
+
+/// GitHub, the downloads and the devices, for the looks.
+struct Updater {
+    devices: install::Devices,
+}
+
+impl check::World for Updater {
+    async fn releases(&self, page: &Page) -> Result<Releases, ReadError> {
+        reader().releases(page).await
+    }
+    async fn fetch(
+        &self,
+        app: &FollowedApp,
+        release: &GhRelease,
+        asset: &Asset,
+    ) -> Result<Option<Waiting>, check::Refused> {
+        fetch::fetch(app, release, asset).await
+    }
+    async fn install(&self, app: &FollowedApp, now_marked: bool) -> Result<check::Done, String> {
+        install::install_waiting_with(&self.devices, app, now_marked, &list_path()).await
+    }
+    fn notice(&self, text: &str) {
+        crate::remote::notice(text);
+    }
+}
+
+/// Starts the looks on a thread of their own, after downloads cut off last time are cleared away.
+pub(crate) fn start() -> std::thread::JoinHandle<()> {
+    std::thread::spawn(|| {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("App updates need a Tokio runtime");
+        fetch::clear_parts(&downloads_folder());
+        let updater = Updater {
+            devices: install::Devices::default(),
+        };
+        let mut state = check::State::new(Instant::now());
+        loop {
+            let before: HashSet<String> = MARKED.lock().unwrap().0.iter().cloned().collect();
+            let mut marked = before.clone();
+            runtime.block_on(check::look(&mut state, &updater, &list_path(), &mut marked));
+            *LINES.lock().unwrap() = Some(state.lines.clone());
+            let mut now = MARKED.lock().unwrap();
+            // Kept: marks the look left, and any Check Now made while it ran.
+            now.0
+                .retain(|id| marked.contains(id) || !before.contains(id));
+            if !now.1 {
+                now = WAKE.wait_timeout(now, LOOK_GAP).unwrap().0;
+            }
+            now.1 = false;
+        }
+    })
+}
+
+/// Check Now: the apps' pages asked (unless asked in the last 10 minutes), and a waiting update installed the next
+/// time its device is in reach, charging or not.
+pub(crate) fn check_now(ids: impl IntoIterator<Item = String>) {
+    let mut marked = MARKED.lock().unwrap();
+    for id in ids {
+        if !marked.0.contains(&id) {
+            marked.0.push(id);
+        }
+    }
+    marked.1 = true;
+    WAKE.notify_one();
+}
+
+/// Stop Updating: the app's entry, its saved files and any download only it waited for, gone.
+pub(crate) fn stop_updating(id: &str) {
+    stop_in(&list_path(), &folder(), id);
+}
+
+fn stop_in(list: &Path, root: &Path, id: &str) {
+    let mut released = None;
+    let _ = AppUpdates::change(list, |l| {
+        if let Some(at) = l.apps.iter().position(|a| a.id == id) {
+            released = l.apps.remove(at).waiting.map(|w| w.file);
+        }
+    });
+    let _ = std::fs::remove_dir_all(root.join(id));
+    if let Some(file) = released {
+        let_go_in(list, &file);
+    }
+}
+
+/// The menu's line for an app: the last look's, else what its saved entry says.
+pub(crate) fn line(app: &FollowedApp) -> Line {
+    let looked = LINES
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|l| l.get(&app.id).cloned());
+    looked.unwrap_or_else(|| match &app.waiting {
+        Some(w) => Line::Waiting {
+            version: w.version.short.clone(),
+            why: Why::Reach,
+        },
+        None => Line::UpToDate,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use check::tests::{followed, scratch};
+
+    #[test]
+    fn stop_updating_removes_its_entry_folder_and_download() {
+        let dir = scratch("stop-updating");
+        let (list, root, file) = (
+            dir.join("app_updates.json"),
+            dir.join("app_updates"),
+            dir.join("bb.ipa"),
+        );
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::write(&file, b"app").unwrap();
+        let mut app = followed("a", "U1");
+        app.waiting = Some(Waiting {
+            file: file.clone(),
+            ..Default::default()
+        });
+        AppUpdates::change(&list, |l| l.apps = vec![app, followed("b", "U2")]).unwrap();
+        stop_in(&list, &root, "a");
+        let left: Vec<String> = AppUpdates::load(&list)
+            .apps
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(left, ["b"]);
+        assert!(!root.join("a").exists() && !file.exists());
+    }
+
+    #[test]
+    fn line_before_any_look_comes_from_the_saved_entry() {
+        let mut app = followed("never-looked", "U1");
+        assert_eq!(line(&app), Line::UpToDate);
+        app.waiting = Some(Waiting {
+            version: sidelight_store::AppVersion {
+                short: "1.1".into(),
+                build: String::new(),
+            },
+            ..Default::default()
+        });
+        assert_eq!(
+            line(&app),
+            Line::Waiting {
+                version: "1.1".into(),
+                why: Why::Reach
+            }
+        );
     }
 }

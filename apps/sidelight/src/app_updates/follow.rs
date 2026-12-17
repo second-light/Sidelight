@@ -70,7 +70,7 @@ pub(crate) fn apply(
     list: &Path,
     root: &Path,
 ) -> Result<(), String> {
-    let mut failed = None;
+    let (mut failed, mut released) = (None, None);
     AppUpdates::change(list, |saved| {
         let at = saved
             .apps
@@ -81,6 +81,7 @@ pub(crate) fn apply(
                 if let Some(at) = at {
                     let gone = saved.apps.remove(at);
                     let _ = std::fs::remove_dir_all(root.join(gone.id));
+                    released = gone.waiting.map(|w| w.file);
                 }
             }
             Following::Keep => {
@@ -117,6 +118,9 @@ pub(crate) fn apply(
         }
     })
     .map_err(|e| e.to_string())?;
+    if let Some(file) = released {
+        super::let_go_in(list, &file);
+    }
     failed.map_or(Ok(()), Err)
 }
 
@@ -265,9 +269,19 @@ pub(crate) mod tests {
         apply(Following::Start(setup()), &install(&options), &list, &root).unwrap();
         let id = AppUpdates::load(&list).apps[0].id.clone();
         std::fs::create_dir_all(root.join(&id)).unwrap();
+        let file = dir.join("waiting.ipa");
+        std::fs::write(&file, b"app").unwrap();
+        AppUpdates::change(&list, |l| {
+            l.apps[0].waiting = Some(sidelight_store::Waiting {
+                file: file.clone(),
+                ..Default::default()
+            })
+        })
+        .unwrap();
         apply(Following::Stop, &install(&options), &list, &root).unwrap();
         assert!(AppUpdates::load(&list).apps.is_empty());
         assert!(!root.join(id).exists());
+        assert!(!file.exists(), "its download goes too");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
