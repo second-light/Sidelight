@@ -48,8 +48,6 @@ pub(crate) enum SignWith {
     Certificate(OwnCertificate),
 }
 
-/// Signs, installs or saves the app, sending each step to `steps` as its words and how far it has got. Gives the
-/// finished page's notes (add-ons left out, a step on the device before the app opens).
 /// What an install did: the finished page's notes, and the app as it went on: its bundle ID and the team that signed
 /// it (for an app that updates from GitHub).
 #[derive(Debug, Default)]
@@ -59,6 +57,8 @@ pub(crate) struct Installed {
     pub team: Option<String>,
 }
 
+/// Signs, installs or saves the app, sending each step to `steps` as its words and how far it has got. Gives the
+/// finished page's notes (add-ons left out, a step on the device before the app opens).
 pub(crate) async fn run_installation(
     package: &Package,
     device: Option<&Device>,

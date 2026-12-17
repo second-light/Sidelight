@@ -72,12 +72,12 @@ pub(crate) fn kept_as(into: &Path, file: &Download, ending: &str) -> PathBuf {
     into.join(format!("{}.{ending}", hex(&file.sha256)))
 }
 
-/// Downloads `file` into `into` as `<checksum>.part` (`going` hears the bytes; false stops it), renamed once checked.
 /// Why a download stopped, as the self-update box says it.
 fn said(error: sidelight_utils::self_update::UpdateError) -> String {
     crate::self_update::words(&error).unwrap_or_else(|| error.to_string())
 }
 
+/// Downloads `file` into `into` as `<checksum>.part` (`going` hears the bytes; false stops it), renamed once checked.
 pub(crate) async fn fetch(
     file: &Download,
     ending: &str,
@@ -111,6 +111,13 @@ pub(crate) fn room() -> Option<u64> {
     let into = downloads_folder();
     let _ = std::fs::create_dir_all(&into);
     sidelight_utils::free_space_at(&into)
+}
+
+/// Hides each followed app's device name in the log, as Auto Refresh's devices are.
+pub(crate) fn hide_device_names(list: &Path) {
+    for app in sidelight_store::AppUpdates::load(list).apps {
+        sidelight_utils::log_mask::hide(&app.device_name);
+    }
 }
 
 /// The followed apps.
@@ -191,7 +198,7 @@ pub(crate) fn start() -> std::thread::JoinHandle<()> {
             .enable_all()
             .build()
             .expect("App updates need a Tokio runtime");
-        fetch::clear_parts(&downloads_folder());
+        fetch::clear_leftovers(&downloads_folder(), &list_path());
         let updater = Updater {
             devices: install::Devices::default(),
         };
@@ -270,6 +277,22 @@ pub(crate) fn line(app: &FollowedApp) -> Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The devices of followed apps are hidden in the log from the start, as Auto Refresh's are.
+    #[test]
+    fn followed_devices_are_hidden_in_the_log() {
+        let dir = std::env::temp_dir().join(format!("sidelight-hide-{}", std::process::id()));
+        let list = dir.join("app_updates.json");
+        let mut app = check::tests::followed("a", "U1");
+        app.device_name = "Garden Shed iPad".into();
+        sidelight_store::AppUpdates::change(&list, |l| l.apps = vec![app]).unwrap();
+        hide_device_names(&list);
+        assert_eq!(
+            sidelight_utils::log_mask::mask("Updating on Garden Shed iPad"),
+            "Updating on <device>"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
     use check::tests::{followed, scratch};
 
     #[test]

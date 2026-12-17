@@ -198,6 +198,7 @@ notice_update_failed = "تعذّر تحديث %{app} على %{device}: %{reason}
 notice_update_refused = "لم يُثبَّت %{app} %{version} على %{device}: %{reason}."
 notice_update_reason_other_app = "إنه تطبيق آخر"
 notice_update_reason_other_device = "إنه مصمَّم لنوع آخر من الأجهزة"
+notice_update_reason_not_an_app = "إنه ليس تطبيقًا يستطيع Sidelight فتحه"
 notice_update_no_shape = "لم يُثبَّت %{app} %{release} على %{device}: لا يحتوي الإصدار على ملف مثل الملف المختار. ثبّته من رابطه مجددًا لاختيار ملف."
 notice_update_other_team = "لم يُثبَّت %{app} %{version} على %{device}: أصبح %{device} يوقّع بحساب آخر. ثبّته من رابطه مجددًا."
 notice_update_sign_in = "ينتظر %{app} على %{device} التحديث: سجّل الدخول مجددًا من الإعدادات بمعرّف Apple الذي ثبّته."

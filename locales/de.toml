@@ -198,6 +198,7 @@ notice_update_failed = "Update von %{app} auf %{device} fehlgeschlagen: %{reason
 notice_update_refused = "%{app} %{version} wurde nicht auf %{device} installiert: %{reason}."
 notice_update_reason_other_app = "es ist eine andere App"
 notice_update_reason_other_device = "es ist für eine andere Geräteart gemacht"
+notice_update_reason_not_an_app = "es ist keine App, die Sidelight öffnen kann"
 notice_update_no_shape = "%{app} %{release} wurde nicht auf %{device} installiert: Das Release hat keine Datei wie die gewählte. Installiere die App noch einmal über ihren Link, um eine Datei zu wählen."
 notice_update_other_team = "%{app} %{version} wurde nicht auf %{device} installiert: %{device} signiert jetzt mit einem anderen Account. Installiere die App noch einmal über ihren Link."
 notice_update_sign_in = "%{app} auf %{device} wartet auf das Update: Melde dich in den Einstellungen erneut mit der Apple ID an, die die App installiert hat."

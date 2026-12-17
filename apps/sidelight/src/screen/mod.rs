@@ -1104,12 +1104,13 @@ impl Sidelight {
             }),
             (
                 Event::Keyboard(keyboard::Event::KeyPressed {
-                    key: Key::Character(c),
+                    key,
+                    physical_key,
                     modifiers,
                     ..
                 }),
                 Status::Ignored,
-            ) if modifiers.command() && c.as_str() == "v" => Some(Message::PasteKey),
+            ) if github_link::is_paste(&key, physical_key, modifiers) => Some(Message::PasteKey),
             _ => None,
         });
         // Settings asks the helper every 2 s while a sign-in waits, else every 30 s.

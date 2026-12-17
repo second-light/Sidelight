@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sidelight_store::{AppVersion, FollowedApp, Waiting};
+use sidelight_store::{AppUpdates, AppVersion, FollowedApp, Waiting};
 use sidelight_utils::github_releases::{Asset, GhRelease, Verdict, judge};
 use sidelight_utils::{Package, PlistInfoTrait};
 
@@ -66,7 +66,10 @@ pub(crate) async fn fetch_into(
 
 /// Opens `file` as an app: the followed one, for its kind of device; its version if it's to be installed.
 fn check(file: &PathBuf, app: &FollowedApp) -> Result<Option<AppVersion>, Refused> {
-    let package = Package::new(file.clone()).map_err(|e| Refused::Download(e.to_string()))?;
+    let package = Package::new(file.clone()).map_err(|e| {
+        log::warn!("A checked download doesn't open as an app: {e}");
+        Refused::NotAnApp
+    })?;
     if package.get_bundle_identifier().as_deref() != Some(app.original_id.as_str()) {
         return Err(Refused::OtherApp);
     }
@@ -83,14 +86,20 @@ fn check(file: &PathBuf, app: &FollowedApp) -> Result<Option<AppVersion>, Refuse
     })
 }
 
-/// Downloads cut off when Sidelight last stopped.
-pub(crate) fn clear_parts(into: &Path) {
+/// At start: every download no followed app waits for (cut off, or left when Sidelight stopped) is removed.
+pub(crate) fn clear_leftovers(into: &Path, list: &Path) {
     let Ok(entries) = std::fs::read_dir(into) else {
         return;
     };
-    for entry in entries.flatten() {
-        if entry.path().extension().is_some_and(|e| e == "part") {
-            let _ = std::fs::remove_file(entry.path());
+    let saved = AppUpdates::load(list);
+    let waited: Vec<&Path> = saved
+        .apps
+        .iter()
+        .filter_map(|a| Some(a.waiting.as_ref()?.file.as_path()))
+        .collect();
+    for path in entries.flatten().map(|e| e.path()) {
+        if !waited.contains(&path.as_path()) {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -99,7 +108,6 @@ pub(crate) fn clear_parts(into: &Path) {
 mod tests {
     use super::*;
     use crate::app_updates::check::tests::{followed, scratch};
-    use sidelight_store::AppUpdates;
     use sidelight_utils::self_update::Download;
 
     /// A made-up app file: its bundle ID, versions, and what it's made for.
@@ -229,6 +237,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&c.dir);
     }
 
+    /// A whole, checked download that doesn't open as an app is a refusal, not a failed download to fetch again.
+    #[test]
+    fn a_checked_file_that_isnt_an_app_is_refused() {
+        let app = tiny("1.0");
+        let c = case(
+            "not-an-app",
+            b"not a zip at all".to_vec(),
+            vec![app.clone()],
+        );
+        assert_eq!(fetched(&c, &app, None), Err(Refused::NotAnApp));
+        assert_eq!(std::fs::read_dir(&c.into).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&c.dir);
+    }
+
     #[test]
     fn older_left_quietly() {
         let app = tiny("1.2");
@@ -289,10 +311,24 @@ mod tests {
     #[test]
     fn part_files_removed_at_start() {
         let dir = scratch("parts");
-        std::fs::write(dir.join("ab.part"), b"half").unwrap();
-        std::fs::write(dir.join("cd.ipa"), b"whole").unwrap();
-        clear_parts(&dir);
-        assert!(!dir.join("ab.part").exists() && dir.join("cd.ipa").exists());
+        let into = dir.join("downloads");
+        std::fs::create_dir_all(&into).unwrap();
+        for name in ["ab.part", "cd.ipa", "ef.ipa"] {
+            std::fs::write(into.join(name), b"app").unwrap();
+        }
+        let mut app = followed("a", "U1");
+        app.waiting = Some(Waiting {
+            file: into.join("cd.ipa"),
+            ..Default::default()
+        });
+        let list = dir.join("app_updates.json");
+        AppUpdates::change(&list, |l| l.apps = vec![app]).unwrap();
+        clear_leftovers(&into, &list);
+        let left: Vec<_> = std::fs::read_dir(&into)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["cd.ipa"], "only the waiting update's download stays");
         let _ = std::fs::remove_dir_all(dir);
     }
 

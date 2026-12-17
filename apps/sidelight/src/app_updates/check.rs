@@ -27,6 +27,8 @@ pub(crate) enum Refused {
     OtherApp,
     /// Made for another kind of device (an iPhone file for an Apple TV, or the reverse).
     OtherDevice,
+    /// Downloaded whole and checked, but it doesn't open as an app.
+    NotAnApp,
     /// Too little room on this computer: it waits.
     Room,
     /// The download failed or was cut off: tried again.
@@ -150,8 +152,13 @@ pub(crate) async fn look<W: World>(
                     state.limit_until = Some(until);
                 }
                 log::warn!("Couldn't read {path}'s releases: {why}");
+                // GitHub answered (taken down, private, an odd answer): asked again at the usual time.
+                let answered = !matches!(why, ReadError::Unreachable(_) | ReadError::Limit { .. });
                 for app in &on_page {
                     state.lines.insert(app.id.clone(), Line::CouldntCheck);
+                    if answered {
+                        save(list, app, |a| a.checked_at = Some(now));
+                    }
                 }
                 continue;
             }
@@ -192,6 +199,20 @@ async fn consider<W: World>(
     releases: &[GhRelease],
     list: &Path,
 ) {
+    let mut app = app.clone();
+    if let Some(waiting) = app
+        .waiting
+        .take_if(|w| !still_offered(releases, app.use_tests, &w.sha256))
+    {
+        log::info!(
+            "{}'s {} was withdrawn: its update is dropped",
+            app.name,
+            waiting.tag
+        );
+        save(list, &app, |a| a.waiting = None);
+        super::let_go_in(list, &waiting.file);
+    }
+    let app = &app;
     let line = match followed_file(releases, app.use_tests, &app.shape) {
         Followed::NoApp => Line::NoApp,
         Followed::Unchecked(release) => {
@@ -262,6 +283,7 @@ fn seen<W: World>(
     let refusal = match &fetched {
         Err(Refused::OtherApp) => Some(t!("notice_update_reason_other_app")),
         Err(Refused::OtherDevice) => Some(t!("notice_update_reason_other_device")),
+        Err(Refused::NotAnApp) => Some(t!("notice_update_reason_not_an_app")),
         _ => None,
     };
     let refused = refusal.is_some();
@@ -364,6 +386,15 @@ pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(30 * 60);
 pub(crate) const RETRY_MAX: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Changes the saved entry for `app` (found again by its id).
+/// Whether a release still offered (a test version only if they're used) holds the file with checksum `sha`.
+fn still_offered(releases: &[GhRelease], use_tests: bool, sha: &str) -> bool {
+    releases
+        .iter()
+        .filter(|r| use_tests || !r.test)
+        .flat_map(|r| &r.apps)
+        .any(|a| super::hex(&a.file.sha256) == sha)
+}
+
 fn save(list: &Path, app: &FollowedApp, edit: impl FnOnce(&mut FollowedApp)) {
     let changed = AppUpdates::change(list, |l| {
         if let Some(a) = l.apps.iter_mut().find(|a| a.id == app.id) {
@@ -586,7 +617,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_finished_download_is_never_fetched_again() {
-        for outcome in [Ok(None), Err(Refused::OtherApp), Err(Refused::OtherDevice)] {
+        for outcome in [
+            Ok(None),
+            Err(Refused::OtherApp),
+            Err(Refused::OtherDevice),
+            Err(Refused::NotAnApp),
+        ] {
             let dir = scratch("finished");
             let list = list_with(&dir, vec![followed("a", "U1")]);
             let fake = answered(listed(&[("1.1", false, &[("Tiny.ipa", Some("b"))])]));
@@ -611,6 +647,71 @@ pub(crate) mod tests {
                 usize::from(outcome.is_err()),
                 "one notice for a refusal"
             );
+        }
+    }
+
+    /// A waiting update whose release was taken down, or made a test version, is never installed.
+    #[test]
+    fn a_withdrawn_release_s_waiting_update_is_dropped() {
+        let releases: [&[(&str, bool, &[(&str, Option<&str>)])]; 2] = [
+            &[("1.1", false, &[("Tiny.ipa", Some("b"))])],
+            &[
+                ("1.2", true, &[("Tiny.ipa", Some("c"))]),
+                ("1.1", false, &[("Tiny.ipa", Some("b"))]),
+            ],
+        ];
+        for (n, listing) in releases.into_iter().enumerate() {
+            let dir = scratch(&format!("withdrawn-{n}"));
+            let file = dir.join("cc.ipa");
+            std::fs::write(&file, b"app").unwrap();
+            let mut app = followed("a", "U1");
+            (app.last_sha256, app.last_tag) = ("cc".repeat(32), "1.2".into());
+            app.waiting = Some(Waiting {
+                file: file.clone(),
+                sha256: "cc".repeat(32),
+                tag: "1.2".into(),
+                date: "2026-12-16".into(),
+                version: sidelight_store::AppVersion {
+                    short: "1.2".into(),
+                    build: "1".into(),
+                },
+            });
+            let list = list_with(&dir, vec![app]);
+            let fake = answered(listed(listing));
+            *fake.fetch.borrow_mut() = Some(Ok(None));
+            run(look(
+                &mut after_first_minute(),
+                &fake,
+                &list,
+                &mut HashSet::new(),
+            ));
+            assert_eq!(fake.installs.get(), 0, "case {n}");
+            assert!(
+                AppUpdates::load(&list).apps[0].waiting.is_none(),
+                "case {n}"
+            );
+            assert!(!file.exists(), "case {n}: the download goes");
+        }
+    }
+
+    /// A page GitHub answers with an error (taken down, made private) is asked every 6 hours like any other; only a
+    /// page GitHub couldn't be reached for is tried again sooner.
+    #[test]
+    fn a_page_answered_with_an_error_waits_like_any_other() {
+        for (why, asked) in [
+            (ReadError::NotFound, 1),
+            (ReadError::Unreadable("odd".into()), 1),
+            (ReadError::Unreachable("offline".into()), 2),
+        ] {
+            let dir = scratch("dead");
+            let list = list_with(&dir, vec![followed("a", "U1")]);
+            let fake = Fake::default();
+            *fake.answer.borrow_mut() = Some(Err(why.clone()));
+            let mut state = after_first_minute();
+            run(look(&mut state, &fake, &list, &mut HashSet::new()));
+            state.asked.insert("o/n".into(), Instant::now() - PAGE_GAP);
+            run(look(&mut state, &fake, &list, &mut HashSet::new()));
+            assert_eq!(fake.pages.borrow().len(), asked, "{why:?}");
         }
     }
 

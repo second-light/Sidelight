@@ -1,9 +1,10 @@
 //! Following an app once it is installed from its GitHub page: the entry in `app_updates.json`, and copies of the
-//! files its choices name (design section 16).
+//! files its choices name, so an update is made with the same choices.
 
 use std::path::{Path, PathBuf};
 
 use sidelight_store::{AppUpdates, AppVersion, FollowedApp, Signer};
+use sidelight_utils::github_releases::{Verdict, judge};
 use sidelight_utils::{Package, PlistInfoTrait, SignerOptions};
 
 use crate::screen::github_link::FollowSetup;
@@ -86,18 +87,24 @@ pub(crate) fn apply(
             }
             Following::Keep => {
                 if let Some(app) = at.map(|at| &mut saved.apps[at]) {
-                    noted(app, install);
+                    released = noted(app, install);
                 }
             }
             Following::Start(setup) => {
+                let id = at.map_or_else(
+                    || uuid::Uuid::new_v4().simple().to_string()[..16].to_string(),
+                    |at| saved.apps[at].id.clone(),
+                );
+                // Checked before anything changes: an entry already there stays as it was.
+                let options = match kept_options(install.options, &root.join(&id)) {
+                    Ok(options) => options,
+                    Err(e) => {
+                        failed = Some(e);
+                        return;
+                    }
+                };
                 let mut app = at.map(|at| saved.apps.remove(at)).unwrap_or_default();
-                if app.id.is_empty() {
-                    app.id = uuid::Uuid::new_v4().simple().to_string()[..16].to_string();
-                }
-                match kept_options(install.options, &root.join(&app.id)) {
-                    Ok(options) => app.options = options,
-                    Err(e) => failed = Some(e),
-                }
+                (app.id, app.options) = (id, options);
                 app.udid = install.udid.into();
                 app.device_name = install.device_name.into();
                 app.apple_tv = install.apple_tv;
@@ -110,7 +117,7 @@ pub(crate) fn apply(
                 app.last_sha256 = crate::app_updates::hex(&setup.sha256);
                 app.last_tag = setup.tag;
                 app.last_date = setup.date;
-                app.waiting = None;
+                released = app.waiting.take().map(|w| w.file);
                 app.noticed = None;
                 noted(&mut app, install);
                 saved.apps.push(app);
@@ -124,12 +131,18 @@ pub(crate) fn apply(
     failed.map_or(Ok(()), Err)
 }
 
-/// The copy on the device: its version, bundle ID and team.
-fn noted(app: &mut FollowedApp, install: &Install) {
+/// The copy on the device: its version, bundle ID, team and signer. A waiting update no newer than it is dropped,
+/// its download returned to be let go.
+fn noted(app: &mut FollowedApp, install: &Install) -> Option<PathBuf> {
     app.installed = install.version.clone();
     app.installed_id = install.installed_id.clone();
     app.team = install.team.clone();
+    app.signer = install.signer.clone();
     app.other_team = false;
+    let (installed, tests) = (&app.installed, app.use_tests);
+    app.waiting
+        .take_if(|w| judge(installed, &w.version, tests) == Verdict::Leave)
+        .map(|w| w.file)
 }
 
 /// The install's choices as saved for its updates: the files they name copied into `folder` and named there, and no
@@ -248,6 +261,21 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Choices whose files can't be kept (an icon since moved) don't start following: an update installed without
+    /// them would be a different app.
+    #[test]
+    fn choices_not_kept_dont_start_following() {
+        let dir = scratch("not-kept");
+        let options = SignerOptions {
+            custom_icon: Some(dir.join("gone.png")),
+            ..Default::default()
+        };
+        let (list, root) = (dir.join("app_updates.json"), dir.join("app_updates"));
+        assert!(apply(Following::Start(setup()), &install(&options), &list, &root).is_err());
+        assert!(AppUpdates::load(&list).apps.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn follow_again_keeps_the_id() {
         let dir = scratch("again");
@@ -258,6 +286,55 @@ pub(crate) mod tests {
         apply(Following::Start(setup()), &install(&options), &list, &root).unwrap();
         let apps = AppUpdates::load(&list).apps;
         assert_eq!((apps.len(), apps[0].id.as_str()), (1, first.as_str()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An app followed on "U1" with 1.3 waiting in a file of its own: the folder, list, root and file.
+    fn following_with_waiting(name: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let dir = scratch(name);
+        let (list, root) = (dir.join("app_updates.json"), dir.join("app_updates"));
+        let options = SignerOptions::default();
+        apply(Following::Start(setup()), &install(&options), &list, &root).unwrap();
+        let file = dir.join("waiting.ipa");
+        std::fs::write(&file, b"app").unwrap();
+        AppUpdates::change(&list, |l| {
+            l.apps[0].waiting = Some(sidelight_store::Waiting {
+                file: file.clone(),
+                version: AppVersion {
+                    short: "1.3".into(),
+                    build: "1".into(),
+                },
+                ..Default::default()
+            })
+        })
+        .unwrap();
+        (dir, list, root, file)
+    }
+
+    /// Installing again by hand, with the row on: updates sign with what installed it now, and a waiting update no
+    /// newer than it is let go.
+    #[test]
+    fn keep_notes_the_new_install_and_drops_an_older_update() {
+        let (dir, list, root, file) = following_with_waiting("keep");
+        let options = SignerOptions::default();
+        let mut by_hand = install(&options);
+        by_hand.version.short = "1.4".into();
+        by_hand.signer = Signer::Certificate("fingerprint".into());
+        apply(Following::Keep, &by_hand, &list, &root).unwrap();
+        let app = AppUpdates::load(&list).apps.remove(0);
+        assert_eq!(app.signer, Signer::Certificate("fingerprint".into()));
+        assert!(app.waiting.is_none());
+        assert!(!file.exists(), "the older update's download goes");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Installing again from the link lets the update that waited go.
+    #[test]
+    fn follow_again_lets_a_waiting_download_go() {
+        let (dir, list, root, file) = following_with_waiting("again-waiting");
+        let options = SignerOptions::default();
+        apply(Following::Start(setup()), &install(&options), &list, &root).unwrap();
+        assert!(!file.exists(), "its download goes too");
         let _ = std::fs::remove_dir_all(dir);
     }
 

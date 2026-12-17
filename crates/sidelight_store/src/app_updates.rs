@@ -109,6 +109,12 @@ impl AppUpdates {
     pub fn change(path: &Path, edit: impl FnOnce(&mut AppUpdates)) -> Result<(), Error> {
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        // A list there but not readable just now is left as it is, never written over with only this change.
+        if let Err(e) = std::fs::File::open(path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e.into());
+        }
         let mut list = Self::load(path);
         edit(&mut list);
         if let Some(folder) = path.parent() {
@@ -188,6 +194,24 @@ mod tests {
         let aside = path.with_file_name("app_updates.unreadable.json");
         assert_eq!(std::fs::read_to_string(aside).unwrap(), "{\"apps\":[");
         assert!(!path.exists());
+    }
+
+    /// A list that exists but can't be read just now (no permission, a disk error) is never written over.
+    #[cfg(unix)]
+    #[test]
+    fn a_list_that_cant_be_read_is_never_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = scratch("no-permission");
+        AppUpdates::change(&path, |list| list.apps.push(app("a", "x"))).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let changed = AppUpdates::change(&path, |list| list.apps.push(app("b", "y")));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(changed.is_err());
+        assert_eq!(
+            AppUpdates::load(&path).apps.len(),
+            1,
+            "the saved app is still there"
+        );
     }
 
     #[test]

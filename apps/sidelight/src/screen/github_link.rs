@@ -558,9 +558,38 @@ impl LinkBox {
     }
 }
 
+/// Cmd+V (Ctrl+V elsewhere): the V key's place, as iced's own text fields read it, so every layout pastes.
+pub(crate) fn is_paste(
+    key: &iced::keyboard::Key,
+    physical: iced::keyboard::key::Physical,
+    modifiers: iced::keyboard::Modifiers,
+) -> bool {
+    modifiers.command() && key.to_latin(physical) == Some('v')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cmd+V (Ctrl+V) is the V key whatever the keyboard's layout: a Russian one types "м" there.
+    #[test]
+    fn paste_is_the_v_key_on_any_layout() {
+        use iced::keyboard::{Key, Modifiers, key::Code, key::Physical};
+        let v = Physical::Code(Code::KeyV);
+        assert!(is_paste(&Key::Character("v".into()), v, Modifiers::COMMAND));
+        assert!(is_paste(&Key::Character("м".into()), v, Modifiers::COMMAND));
+        assert!(!is_paste(
+            &Key::Character("v".into()),
+            v,
+            Modifiers::empty()
+        ));
+        let b = Physical::Code(Code::KeyB);
+        assert!(!is_paste(
+            &Key::Character("и".into()),
+            b,
+            Modifiers::COMMAND
+        ));
+    }
     use serde_json::{Value, json};
     use sidelight_utils::github_releases::{ReadError, Releases, read_releases};
 

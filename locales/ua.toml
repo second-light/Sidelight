@@ -198,6 +198,7 @@ notice_update_failed = "Не вдалося оновити %{app} на %{device}
 notice_update_refused = "%{app} %{version} не встановлено на %{device}: %{reason}."
 notice_update_reason_other_app = "це інший застосунок"
 notice_update_reason_other_device = "він створений для іншого типу пристроїв"
+notice_update_reason_not_an_app = "це не застосунок, який Sidelight може відкрити"
 notice_update_no_shape = "%{app} %{release} не встановлено на %{device}: у випуску немає файлу, схожого на вибраний. Встановіть застосунок знову за посиланням, щоб вибрати файл."
 notice_update_other_team = "%{app} %{version} не встановлено на %{device}: для %{device} тепер використовується інший обліковий запис. Встановіть застосунок знову за посиланням."
 notice_update_sign_in = "%{app} на %{device} чекає на оновлення: увійдіть знову в Налаштуваннях з Apple ID, з яким його було встановлено."

@@ -198,6 +198,7 @@ notice_update_failed = "无法更新 %{device} 上的 %{app}：%{reason}。将�
 notice_update_refused = "%{app} %{version} 未安装到 %{device}：%{reason}。"
 notice_update_reason_other_app = "它是另一个应用"
 notice_update_reason_other_device = "它是为另一类设备制作的"
+notice_update_reason_not_an_app = "它不是 Sidelight 能打开的应用"
 notice_update_no_shape = "%{app} %{release} 未安装到 %{device}：此发行版中没有与所选文件同类的文件。请再次通过它的链接安装，重新选择一个。"
 notice_update_other_team = "%{app} %{version} 未安装到 %{device}：%{device} 现在用另一个账号签名。请再次通过它的链接安装。"
 notice_update_sign_in = "%{device} 上的 %{app} 正在等待更新：请在设置中用安装它的 Apple ID 重新登录。"

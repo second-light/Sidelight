@@ -7,7 +7,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use rust_i18n::t;
-use sidelight_store::{AccountStore, AppUpdates, FollowedApp, Signer};
+use sidelight_store::{AccountStore, AppUpdates, AppVersion, FollowedApp, Signer};
+use sidelight_utils::github_releases::{Verdict, judge};
 use sidelight_utils::{Device, Package, SignerOptions};
 
 use super::Why;
@@ -103,7 +104,7 @@ pub(crate) trait Reach {
     /// The device ready to be asked anything: an Apple TV is reached over the network first.
     async fn ready(&self, device: Device) -> Result<Device, String>;
     async fn charging(&self, device: &Device) -> Result<Option<bool>, String>;
-    async fn installed(&self, device: &Device, id: &str) -> Option<String>;
+    async fn installed(&self, device: &Device, id: &str) -> Option<AppVersion>;
     fn now(&self, app: &FollowedApp, device: &Device) -> Now;
     async fn put_on(
         &self,
@@ -159,13 +160,43 @@ pub(crate) async fn install_waiting_with<R: Reach>(
             Ok(_) => {}
         }
     }
-    if reach.installed(&device, &app.installed_id).await.is_none() {
+    let Some(on_device) = reach.installed(&device, &app.installed_id).await else {
         log::info!(
             "{} isn't on {} any more: its update waits",
             app.name,
             app.device_name
         );
         return Ok(Done::NotYet(Why::Reach));
+    };
+    // Read again: Stop Updating or an install by hand may have come while an earlier update was installing.
+    let fresh = AppUpdates::load(list)
+        .apps
+        .into_iter()
+        .find(|a| a.id == app.id);
+    let Some(fresh) =
+        fresh.filter(|a| a.waiting.as_ref().map(|w| &w.sha256) == Some(&waiting.sha256))
+    else {
+        return Ok(Done::NotYet(Why::Reach));
+    };
+    let newest = match judge(&fresh.installed, &on_device, false) {
+        Verdict::Install => on_device,
+        Verdict::Leave => fresh.installed,
+    };
+    if judge(&newest, &waiting.version, app.use_tests) == Verdict::Leave {
+        log::info!(
+            "{} {version} is no newer than the copy on {}: dropped",
+            app.name,
+            app.device_name
+        );
+        let id = app.id.clone();
+        let _ = AppUpdates::change(list, |l| {
+            if let Some(a) = l.apps.iter_mut().find(|a| a.id == id) {
+                a.waiting = None;
+                a.installed = newest;
+            }
+        });
+        super::let_go_in(list, &waiting.file);
+        return Ok(Done::Updated);
     }
     match team_check(app, &reach.now(app, &device)) {
         Check::Go => {}
@@ -257,6 +288,18 @@ pub(crate) async fn install_waiting_with<R: Reach>(
     Ok(Done::Updated)
 }
 
+/// The Apple ID an update signs with on a device that doesn't use a certificate: the one that installed the app,
+/// or the one in use for an app a certificate installed.
+fn signing_account<'s>(
+    store: &'s AccountStore,
+    signer: &Signer,
+) -> Option<&'s sidelight_store::GsaAccount> {
+    match signer {
+        Signer::AppleId(email) => store.get_account(email),
+        Signer::Certificate(_) => store.selected_account(),
+    }
+}
+
 /// The real devices: near ones from the window's list, far ones through Tailscale with Refresh from anywhere.
 #[derive(Default)]
 pub(crate) struct Devices {
@@ -330,8 +373,9 @@ impl Reach for Devices {
         crate::install::reach_apple_tv(&device).await
     }
 
-    async fn installed(&self, device: &Device, id: &str) -> Option<String> {
-        device.installed_version(id).await.ok().flatten()
+    async fn installed(&self, device: &Device, id: &str) -> Option<AppVersion> {
+        let (short, build) = device.installed_short_and_build(id).await.ok()??;
+        Some(AppVersion { short, build })
     }
 
     fn now(&self, app: &FollowedApp, device: &Device) -> Now {
@@ -345,10 +389,7 @@ impl Reach for Devices {
                 team: cert.summary.team,
             };
         }
-        let account = match &app.signer {
-            Signer::AppleId(email) => store.get_account(email),
-            Signer::Certificate(_) => store.selected_account(),
-        };
+        let account = signing_account(&store, &app.signer);
         Now::AppleId {
             signed_in: account.is_some(),
             blocked: account.is_some_and(|a| store.signing_blocked(a.email())),
@@ -374,16 +415,13 @@ impl Reach for Devices {
         let sign_with = match crate::sign_with::sign_with(&store, &certificates, Some(device)) {
             Some(SignWith::Certificate(cert)) => SignWith::Certificate(cert),
             _ => {
-                let Signer::AppleId(email) = &app.signer else {
-                    return Err(failed(t!("error_sign_in_first").into()));
-                };
-                let account = store.get_account(email).cloned();
+                let account = signing_account(&store, &app.signer).cloned();
                 SignWith::AppleId(account.ok_or_else(|| failed(t!("error_sign_in_first").into()))?)
             }
         };
         // The choices saved at the first install, as they were.
         let mut options: SignerOptions =
-            serde_json::from_value(app.options.clone()).unwrap_or_default();
+            serde_json::from_value(app.options.clone()).map_err(|e| failed(e.to_string()))?;
         options.custom_identifier = Some(app.installed_id.clone());
         options.refresh = store.refreshes().get(&app.udid).is_some_and(|phone| {
             phone
@@ -446,7 +484,7 @@ mod tests {
     struct Fake {
         found: RefCell<Option<Found<()>>>,
         charging: Result<Option<bool>, String>,
-        installed: Option<String>,
+        installed: Option<AppVersion>,
         now: Now,
         put: Result<Put, Stopped>,
         puts: Cell<u32>,
@@ -477,7 +515,10 @@ mod tests {
             Self {
                 found: RefCell::new(Some(Found::Near(device()))),
                 charging: Ok(Some(true)),
-                installed: Some("1.0".into()),
+                installed: Some(AppVersion {
+                    short: "1.0".into(),
+                    build: "1".into(),
+                }),
                 now: Now::AppleId {
                     signed_in: true,
                     blocked: false,
@@ -515,7 +556,7 @@ mod tests {
             self.seen.borrow_mut().push(device.name.clone());
             self.charging.clone()
         }
-        async fn installed(&self, device: &Device, _: &str) -> Option<String> {
+        async fn installed(&self, device: &Device, _: &str) -> Option<AppVersion> {
             self.seen.borrow_mut().push(device.name.clone());
             self.installed.clone()
         }
@@ -814,6 +855,58 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    /// The copy on the device is already as new (put there by hand, or the app updated itself): the waiting
+    /// update is dropped, never put over it.
+    #[test]
+    fn an_update_no_newer_than_the_device_s_copy_is_dropped() {
+        let (app, list, file) = waiting("no-newer");
+        let fake = Fake {
+            installed: Some(AppVersion {
+                short: "1.2".into(),
+                build: "1".into(),
+            }),
+            ..Fake::default()
+        };
+        assert_eq!(go(&fake, &app, true, &list), Ok(Done::Updated));
+        assert_eq!(fake.puts.get(), 0);
+        let saved = AppUpdates::load(&list).apps.remove(0);
+        assert!(saved.waiting.is_none());
+        assert_eq!(saved.installed.short, "1.2");
+        assert!(!file.exists());
+    }
+
+    /// Stop Updating pressed while another app's install ran: this one isn't installed.
+    #[test]
+    fn stopped_while_waiting_its_turn_is_not_installed() {
+        let (app, list, _) = waiting("stopped");
+        AppUpdates::change(&list, |l| l.apps.clear()).unwrap();
+        let fake = Fake::default();
+        go(&fake, &app, true, &list).unwrap();
+        assert_eq!(fake.puts.get(), 0);
+    }
+
+    /// An app first installed with a certificate, on a device now signing with an Apple ID of the same team, is
+    /// signed with that Apple ID: the same one the team check looked at.
+    #[test]
+    fn a_certificate_s_app_signs_with_the_apple_id_in_use() {
+        let mut store = AccountStore::default();
+        let account = sidelight_store::GsaAccount::new(
+            "someone@example.com".into(),
+            "Someone".into(),
+            "adsid".into(),
+            "token".into(),
+            String::new(),
+        );
+        store.accounts_add_sync(account).unwrap();
+        let signer = Signer::Certificate("fingerprint".into());
+        assert_eq!(
+            signing_account(&store, &signer).map(|a| a.email().clone()),
+            Some("someone@example.com".to_string())
+        );
+        let gone = Signer::AppleId("other@example.com".into());
+        assert!(signing_account(&store, &gone).is_none());
     }
 
     #[test]

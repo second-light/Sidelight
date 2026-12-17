@@ -86,6 +86,7 @@ notice_update_failed = "Couldn't update %{app} on %{device}: %{reason}. Trying a
 notice_update_refused = "%{app} %{version} wasn't installed on %{device}: %{reason}."
 notice_update_reason_other_app = "it's another app"
 notice_update_reason_other_device = "it's made for another kind of device"
+notice_update_reason_not_an_app = "it isn't an app Sidelight can open"
 notice_update_no_shape = "%{app} %{release} wasn't installed on %{device}: the release has no file like the one chosen. Install it from its link again to pick one."
 notice_update_other_team = "%{app} %{version} wasn't installed on %{device}: %{device} now signs with another account. Install it from its link again."
 notice_update_sign_in = "%{app} on %{device} waits to update: sign in again, in Settings, with the Apple ID that installed it."

@@ -204,7 +204,7 @@ impl PackageScreen {
         self.github_device.as_ref().map(Option::as_deref) != Some(udid)
     }
 
-    /// The row for a dropped app already followed on the chosen device `udid` (call 18), from the followed list.
+    /// The row for a dropped app already followed on the chosen device `udid`, from the followed list.
     pub fn github_for(&mut self, list: &sidelight_store::AppUpdates, udid: Option<&str>) {
         self.github_device = Some(udid.map(str::to_owned));
         if self.github.as_ref().is_some_and(|row| row.setup.is_some()) {

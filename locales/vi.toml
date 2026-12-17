@@ -198,6 +198,7 @@ notice_update_failed = "Không thể cập nhật %{app} trên %{device}: %{reas
 notice_update_refused = "%{app} %{version} chưa được cài trên %{device}: %{reason}."
 notice_update_reason_other_app = "đó là một app khác"
 notice_update_reason_other_device = "nó được làm cho loại thiết bị khác"
+notice_update_reason_not_an_app = "nó không phải là app mà Sidelight có thể mở"
 notice_update_no_shape = "%{app} %{release} chưa được cài trên %{device}: bản phát hành không có tệp nào giống tệp đã chọn. Hãy cài lại app từ liên kết của nó để chọn tệp."
 notice_update_other_team = "%{app} %{version} chưa được cài trên %{device}: app trên %{device} giờ được ký bằng một tài khoản khác. Hãy cài lại app từ liên kết của nó."
 notice_update_sign_in = "%{app} trên %{device} đang chờ cập nhật: hãy đăng nhập lại trong Cài đặt bằng Apple ID đã dùng để cài app."

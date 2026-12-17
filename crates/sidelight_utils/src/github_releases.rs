@@ -30,19 +30,28 @@ impl Page {
 /// The page a typed link names: `github.com/<owner>/<name>` with anything after it, with or without `https://` and
 /// `www.`, or `<owner>/<name>` alone.
 pub fn page_from_link(typed: &str) -> Option<Page> {
-    let typed = typed.trim();
-    let bare = ["https://", "http://"]
+    // A `?tab=` or `#part` from the address bar is left off; the host may be in capitals.
+    let typed = typed.trim().split(['?', '#']).next().unwrap_or_default();
+    let lower = typed.to_ascii_lowercase();
+    let mut skip = ["https://", "http://"]
         .iter()
-        .find_map(|scheme| typed.strip_prefix(scheme))
-        .unwrap_or(typed);
-    let bare = bare.strip_prefix("www.").unwrap_or(bare);
-    let (owner, name) = match bare.strip_prefix("github.com/") {
-        Some(path) => {
+        .find(|scheme| lower.starts_with(**scheme))
+        .map_or(0, |scheme| scheme.len());
+    skip += if lower[skip..].starts_with("www.") {
+        4
+    } else {
+        0
+    };
+    let bare = &typed[skip..];
+    let host = "github.com/";
+    let (owner, name) = match lower[skip..].starts_with(host) {
+        true => {
+            let path = &bare[host.len()..];
             let (owner, rest) = path.split_once('/')?;
             // Anything after the name (`/releases`, a tag) is ignored.
             (owner, rest.split_once('/').map_or(rest, |(name, _)| name))
         }
-        None => bare.split_once('/')?,
+        false => bare.split_once('/')?,
     };
     let name = name.strip_suffix(".git").unwrap_or(name);
     let owner_ok = (1..=39).contains(&owner.len())
@@ -485,15 +494,22 @@ mod tests {
     #[test]
     fn links_taken() {
         for typed in [
-            "https://github.com/LiveContainer/LiveContainer",
+            "https://github.com/o/n",
             "github.com/o/n/releases/tag/v1",
             "www.github.com/o/n.git",
             "o/n",
             "https://github.com/o/n/releases/latest",
             "  https://github.com/o/n/ ",
             "http://www.github.com/o/n",
+            "https://github.com/o/n?tab=readme-ov-file",
+            "https://github.com/o/n#installation",
+            "HTTPS://GitHub.com/o/n",
         ] {
-            assert!(page_from_link(typed).is_some(), "{typed}");
+            assert_eq!(
+                page_from_link(typed).map(|p| p.path()),
+                Some("o/n".into()),
+                "{typed}"
+            );
         }
         let page = page_from_link("github.com/LiveContainer/LiveContainer.git").unwrap();
         assert_eq!(page.path(), "LiveContainer/LiveContainer");
@@ -514,7 +530,6 @@ mod tests {
             "https://github.com/o/n%2F..",
             "https://github.com/../n",
             "",
-            "github.com/o/n?x",
         ] {
             assert!(page_from_link(typed).is_none(), "{typed}");
         }

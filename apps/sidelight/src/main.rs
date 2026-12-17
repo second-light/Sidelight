@@ -95,6 +95,7 @@ fn main() -> iced::Result {
     for device in store.iter().flat_map(|s| s.refreshes().values()) {
         sidelight_utils::log_mask::hide(&device.name);
     }
+    app_updates::hide_device_names(&app_updates::list_path());
     let (remote_on, phone_on) = store
         .map(|s| (s.remote_refresh(), s.phone_install()))
         .unwrap_or_default();

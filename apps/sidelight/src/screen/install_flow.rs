@@ -269,9 +269,12 @@ impl Sidelight {
                     installed.as_ref().map(|_| ()),
                 );
             }
-            // Updates from GitHub start, carry on or stop with an install to a device (the row).
-            let to_phone = to_device.then_some(device.as_ref()).flatten();
-            if let (Ok(done), Some(device), Some(following)) = (&installed, to_phone, following) {
+            // Updates from GitHub start, carry on or stop with an install to a device, This Mac too (the row).
+            let installed_on = device
+                .as_ref()
+                .filter(|_| options.install_mode == SignerInstallMode::Install);
+            if let (Ok(done), Some(device), Some(following)) = (&installed, installed_on, following)
+            {
                 use crate::app_updates::{folder, follow, list_path};
                 let install = follow::Install::new(device, &app_file, &options, done, signer);
                 if let Err(e) = follow::apply(following, &install, &list_path(), &folder()) {

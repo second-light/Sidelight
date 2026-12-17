@@ -198,6 +198,7 @@ notice_update_failed = "%{device}の%{app}をアップデートできません�
 notice_update_refused = "%{app} %{version}は%{device}にインストールされませんでした：%{reason}。"
 notice_update_reason_other_app = "別のAppです"
 notice_update_reason_other_device = "別の種類のデバイス向けです"
+notice_update_reason_not_an_app = "Sidelightが開けるAppではありません"
 notice_update_no_shape = "%{app} %{release}は%{device}にインストールされませんでした：このリリースには、選んだものと同じ種類のファイルがありません。リンクからもう一度インストールして選び直してください。"
 notice_update_other_team = "%{app} %{version}は%{device}にインストールされませんでした：%{device}は現在、別のアカウントで署名しています。リンクからもう一度インストールしてください。"
 notice_update_sign_in = "%{device}の%{app}はアップデート待ちです：設定で、インストールに使ったApple IDにもう一度サインインしてください。"

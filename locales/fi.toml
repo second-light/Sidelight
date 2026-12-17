@@ -198,6 +198,7 @@ notice_update_failed = "Kohdetta %{app} ei voitu päivittää laitteessa %{devic
 notice_update_refused = "%{app} %{version} jäi asentamatta laitteeseen %{device}: %{reason}."
 notice_update_reason_other_app = "se on eri appi"
 notice_update_reason_other_device = "se on tehty toisenlaiselle laitteelle"
+notice_update_reason_not_an_app = "se ei ole appi, jonka Sidelight voi avata"
 notice_update_no_shape = "%{app} %{release} jäi asentamatta laitteeseen %{device}: julkaisussa ei ole valitun kaltaista tiedostoa. Asenna appi uudelleen sen linkistä ja valitse tiedosto."
 notice_update_other_team = "%{app} %{version} jäi asentamatta laitteeseen %{device}: laitteelle %{device} allekirjoitetaan nyt toisella tilillä. Asenna appi uudelleen sen linkistä."
 notice_update_sign_in = "%{app} laitteessa %{device} odottaa päivitystä: kirjaudu uudelleen Asetuksissa sillä Apple ID:llä, jolla se asennettiin."

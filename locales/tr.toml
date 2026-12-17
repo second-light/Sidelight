@@ -198,6 +198,7 @@ notice_update_failed = "%{app}, %{device} cihazında güncellenemedi: %{reason}.
 notice_update_refused = "%{app} %{version}, %{device} cihazına yüklenmedi: %{reason}."
 notice_update_reason_other_app = "bu başka bir uygulama"
 notice_update_reason_other_device = "başka tür bir aygıt için yapılmış"
+notice_update_reason_not_an_app = "Sidelight'ın açabileceği bir uygulama değil"
 notice_update_no_shape = "%{app} %{release}, %{device} cihazına yüklenmedi: bu sürümde seçilen dosyaya benzer bir dosya yok. Bir dosya seçmek için uygulamayı bağlantısından yeniden yükle."
 notice_update_other_team = "%{app} %{version}, %{device} cihazına yüklenmedi: %{device} için artık başka bir hesap kullanılıyor. Uygulamayı bağlantısından yeniden yükle."
 notice_update_sign_in = "%{device} cihazındaki %{app} güncellenmeyi bekliyor: Ayarlar'dan, onu yükleyen Apple Kimliği ile yeniden giriş yap."
