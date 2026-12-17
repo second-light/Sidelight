@@ -5,6 +5,7 @@ use rust_i18n::t;
 use sidelight_core::AnisetteConfiguration;
 use sidelight_core::auth::anisette_data::AnisetteData;
 use sidelight_core::auth::{Account, TwoFactorAction, TwoFactorMethod, TwoFactorRequest};
+use sidelight_core::routes::Route;
 use sidelight_store::{AccountStore, GsaAccount};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -51,8 +52,8 @@ pub enum Message {
     TextCode(u32),
     SignedIn(GsaAccount),
     Failed(String),
-    /// Anisette data fetched while the details are typed (none if no server answered).
-    Anisette(Option<AnisetteData>),
+    /// Anisette data fetched while the details are typed, or the route that failed.
+    Anisette(Result<AnisetteData, Route>),
 }
 
 /// The code step: how the code comes and the phones a text can go to.
@@ -79,9 +80,11 @@ pub struct LoginWindow {
     answer: Option<mpsc::Sender<Answer>>,
     height: f32,
     /// Anisette data fetched ahead (`fetch_ahead`).
-    ready: Option<AnisetteData>,
+    ready: Option<Result<AnisetteData, Route>>,
     asked_ahead: Option<Instant>,
     fetching: bool,
+    /// Settings reset the anisette data while a fetch was out: what it brings is dropped.
+    forgotten: bool,
 }
 
 impl LoginWindow {
@@ -105,6 +108,7 @@ impl LoginWindow {
             ready: None,
             asked_ahead: None,
             fetching: false,
+            forgotten: false,
         };
         (window, opened.discard().chain(operation::focus(EMAIL)))
     }
@@ -130,7 +134,7 @@ impl LoginWindow {
             }
             Message::Anisette(data) => {
                 self.fetching = false;
-                self.ready = data;
+                self.ready = (!std::mem::take(&mut self.forgotten)).then_some(data);
                 // Next came while it was out.
                 if self.waiting && self.answer.is_none() {
                     return self.start();
@@ -178,6 +182,7 @@ impl LoginWindow {
                 self.answer = None;
                 // It may have reset the identity.
                 self.ready = None;
+                self.asked_ahead = None;
             }
             // Taller only while the words need it: the body, the two gaps, the buttons and the padding.
             Message::BodySized(body) => {
@@ -217,7 +222,11 @@ impl LoginWindow {
     fn start(&mut self) -> Task<Message> {
         let (answer, answers) = mpsc::channel();
         self.answer = Some(answer);
-        let ready = self.ready.take().filter(fresh);
+        let recent = self.asked_ahead.is_some_and(|at| at.elapsed() < AHEAD);
+        let ready = self
+            .ready
+            .take()
+            .filter(|r| r.as_ref().map_or(recent, fresh));
         let email = self.email.trim().to_string();
         Task::stream(sign_in(email, self.password.clone(), answers, ready))
     }
@@ -226,6 +235,7 @@ impl LoginWindow {
     pub fn forget_ahead(&mut self) {
         self.ready = None;
         self.asked_ahead = None;
+        self.forgotten = self.fetching;
     }
 
     /// While the details are typed, so Next goes straight to Apple: the active route only, not in tests or pictures.
@@ -236,7 +246,7 @@ impl LoginWindow {
         }
         self.asked_ahead = Some(Instant::now());
         self.fetching = true;
-        let fetch = || async { AnisetteData::new(anisette()).await.ok() };
+        let fetch = || async { AnisetteData::ahead(&anisette()).await };
         task(Threads::One, fetch, Message::Anisette)
     }
 
@@ -455,7 +465,7 @@ fn sign_in(
     email: String,
     password: String,
     answers: mpsc::Receiver<Answer>,
-    ready: Option<AnisetteData>,
+    ready: Option<Result<AnisetteData, Route>>,
 ) -> impl futures::Stream<Item = Message> {
     let (tell, told) = futures::channel::mpsc::unbounded();
     let _ = run(Threads::One, move || async move {
