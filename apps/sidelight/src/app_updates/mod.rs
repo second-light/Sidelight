@@ -1,5 +1,7 @@
 //! Apps that update from GitHub: their folders and downloads.
 
+pub(crate) mod follow;
+
 use std::path::{Path, PathBuf};
 
 use sidelight_utils::github_releases::Reader;
@@ -27,7 +29,12 @@ pub(crate) fn reader() -> Reader {
 
 /// A checksum in hex.
 pub(crate) fn hex(sha256: &[u8; 32]) -> String {
-    sha256.iter().map(|b| format!("{b:02x}")).collect()
+    hex_of(sha256)
+}
+
+/// Bytes in hex.
+pub(crate) fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// `<checksum>.<ending>` in `into`.

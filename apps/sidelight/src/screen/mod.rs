@@ -25,7 +25,7 @@ pub(crate) mod certificates;
 mod code_entry;
 mod device_service;
 pub(crate) mod general;
-mod github_link;
+pub(crate) mod github_link;
 mod guide;
 mod install_flow;
 mod kept_apps;
@@ -491,6 +491,12 @@ impl Sidelight {
             .and_then(|d| self.store.as_ref()?.get_refresh_device(&d.udid));
         if let Screen::Install(page) = &mut self.screen {
             page.follow(phone);
+            // Updates from GitHub, looked up only when the chosen device changes.
+            let udid = self.selected_device.as_ref().map(|d| d.udid.as_str());
+            if page.github_stale(udid) {
+                let list = sidelight_store::AppUpdates::load(&crate::app_updates::list_path());
+                page.github_for(&list, udid);
+            }
         }
         task
     }
@@ -987,9 +993,13 @@ impl Sidelight {
                 },
                 |app| Message::GitHubLink(Box::Opened(app)),
             ),
-            Action::Open(app, _follow) => {
+            Action::Open(app, follow) => {
                 self.github_link = None;
-                self.open_app(app)
+                let task = self.open_app(app);
+                if let Screen::Install(page) = &mut self.screen {
+                    page.github_from(follow);
+                }
+                task
             }
             Action::Close => {
                 self.github_link = None;
