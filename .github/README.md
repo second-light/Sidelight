@@ -13,7 +13,7 @@ Big updates in seconds, apps that stay signed even when your phone's not home, a
 
 [![Latest release](https://img.shields.io/github/v/release/second-light/sidelight?style=flat-square&color=2c60d6&label=release)](https://github.com/second-light/sidelight/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/second-light/sidelight/total?style=flat-square&color=2c60d6)](https://github.com/second-light/sidelight/releases)
-[![Licence: MIT](https://img.shields.io/github/license/second-light/sidelight?style=flat-square&color=2c60d6&label=licence)](../LICENSE)
+[![Licence: GPL-3.0](https://img.shields.io/github/license/second-light/sidelight?style=flat-square&color=2c60d6&label=licence)](../LICENSE)
 [![Support on Ko-fi](https://img.shields.io/badge/support-%E2%99%A5-2c60d6?style=flat-square&logo=kofi&logoColor=white)](https://ko-fi.com/secondlight)
 
 <picture>
@@ -397,6 +397,7 @@ Sidelight began from [Impactor](https://github.com/claration/impactor) by CLARAT
 
 ## Licence
 
-MIT, see [LICENSE](../LICENSE). Libraries in `3rdparty/` keep their own licences, in their folders. The Tailscale
+GNU General Public License 3.0, see [LICENSE](../LICENSE). Versions up to 1.0.2 came out under the MIT licence, and
+stay that way. Libraries in `3rdparty/` keep their own licences, in their folders. The Tailscale
 helper's Go modules are listed with their licences in `tools/sidelight-tailnet/THIRD_PARTY_LICENSES.txt`, which comes
 with every download.
