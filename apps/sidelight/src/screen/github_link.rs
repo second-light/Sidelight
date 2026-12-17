@@ -153,6 +153,11 @@ impl LinkBox {
         self.offered().map_or(&[], |o| &o.release.apps)
     }
 
+    /// A test version newer than the stable release, ticked or not, so the tick stays to untick.
+    fn newer_test(&self) -> Option<&GhRelease> {
+        offer(&self.releases, false).and_then(|o| o.newer_test)
+    }
+
     /// The page puts its app out only as test versions.
     pub fn tests_only(&self) -> bool {
         offer(&self.releases, false).is_some_and(|o| o.tests_only)
@@ -327,7 +332,7 @@ impl LinkBox {
                 let offered = self.offered();
                 let release = offered.as_ref().map(|o| self.release_line(o.release));
                 top = top.push(said(release.unwrap_or_default()));
-                let newer_test = offered.as_ref().and_then(|o| o.newer_test).map(|newer| {
+                let newer_test = self.newer_test().map(|newer| {
                     let name = self.page.as_ref().map_or("", |p| p.name.as_str());
                     t!(
                         "github_box_newer_test",
@@ -691,6 +696,15 @@ mod tests {
                 "Provenance-tvOS.ipa"
             ]
         );
+    }
+
+    #[test]
+    fn use_tests_can_be_unticked() {
+        let (mut b, _) = opened(false, provenance());
+        b.update(Message::UseTests(true), PLENTY);
+        assert_eq!(b.newer_test().map(|r| r.tag.as_str()), Some("alpha"));
+        b.update(Message::UseTests(false), PLENTY);
+        assert_eq!(b.offered().unwrap().release.tag, "3.3.0");
     }
 
     #[test]
