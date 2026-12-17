@@ -541,27 +541,41 @@ where
                     let left = start.min(end);
                     let right = end.max(start);
 
-                    let (left_position, left_offset) =
+                    let (_, left_offset) =
                         measure_cursor_and_scroll_offset(
                             state.value.raw(),
                             text_bounds,
                             left,
                         );
 
-                    let (right_position, right_offset) =
+                    let (_, right_offset) =
                         measure_cursor_and_scroll_offset(
                             state.value.raw(),
                             text_bounds,
                             right,
                         );
 
-                    let width = right_position - left_position;
+                    // Where the text reads right to left, the places run leftwards: the selection spans all of
+                    // them, from the leftmost to the rightmost.
+                    let places = (left..=right).map(|index| {
+                        measure_cursor_and_scroll_offset(
+                            state.value.raw(),
+                            text_bounds,
+                            index,
+                        )
+                        .0
+                    });
+                    let (from, to) = places.fold(
+                        (f32::INFINITY, f32::NEG_INFINITY),
+                        |(from, to), x| (from.min(x), to.max(x)),
+                    );
+                    let width = to - from;
 
                     (
                         Some((
                             renderer::Quad {
                                 bounds: Rectangle {
-                                    x: text_bounds.x + left_position,
+                                    x: text_bounds.x + from,
                                     y: text_bounds.y,
                                     width,
                                     height: text_bounds.height,

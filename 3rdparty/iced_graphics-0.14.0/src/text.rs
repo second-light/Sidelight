@@ -112,10 +112,21 @@ impl Text {
 pub const FIRA_SANS_REGULAR: &[u8] =
     include_bytes!("../fonts/FiraSans-Regular.ttf").as_slice();
 
+static FONT_SYSTEM: OnceLock<RwLock<FontSystem>> = OnceLock::new();
+
+/// Lays out lines holding right-to-left letters right to left (cosmic-text's `set_right_to_left`); when that changes
+/// after text was shaped, counts as a new version of the [`FontSystem`], so every paragraph is shaped again.
+pub fn set_right_to_left(on: bool) {
+    if cosmic_text::set_right_to_left(on) != on {
+        if let Some(fonts) = FONT_SYSTEM.get() {
+            let mut fonts = fonts.write().expect("Write font system");
+            fonts.version = Version(fonts.version.0 + 1);
+        }
+    }
+}
+
 /// Returns the global [`FontSystem`].
 pub fn font_system() -> &'static RwLock<FontSystem> {
-    static FONT_SYSTEM: OnceLock<RwLock<FontSystem>> = OnceLock::new();
-
     FONT_SYSTEM.get_or_init(|| {
         RwLock::new(FontSystem {
             raw: cosmic_text::FontSystem::new_with_fonts([
@@ -161,14 +172,6 @@ impl FontSystem {
         );
 
         self.version = Version(self.version.0 + 1);
-    }
-
-    /// Lays out lines holding right-to-left letters right to left (cosmic-text's `set_right_to_left`), and
-    /// counts as a new version when that changes, so every paragraph is shaped again.
-    pub fn set_right_to_left(&mut self, on: bool) {
-        if cosmic_text::set_right_to_left(on) != on {
-            self.version = Version(self.version.0 + 1);
-        }
     }
 
     /// Returns the current [`Version`] of the [`FontSystem`].

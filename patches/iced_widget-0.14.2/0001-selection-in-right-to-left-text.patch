@@ -1,0 +1,67 @@
+Subject: [PATCH] A text box's selection covers right-to-left text
+
+A selection was drawn from the cursor place at its start to the place at
+its end. Where text reads right to left those places run leftwards (see
+iced_graphics' 0002), so the highlight came out with no width or a
+negative one and wasn't drawn: in a box holding "iPhone أحمد", selecting
+all lit only "iPhone ", and selecting the Arabic word lit nothing. It now
+spans from the leftmost to the rightmost of every place across the
+selection.
+
+The copy in 3rdparty leaves out assets/ (a logo the build never reads)
+and adds iced's MIT licence.
+
+---
+ src/text_input.rs | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/src/text_input.rs b/src/text_input.rs
+index 9c80dfd..a662e26 100644
+--- a/src/text_input.rs
++++ b/src/text_input.rs
+@@ -541,27 +541,41 @@ where
+                     let left = start.min(end);
+                     let right = end.max(start);
+ 
+-                    let (left_position, left_offset) =
++                    let (_, left_offset) =
+                         measure_cursor_and_scroll_offset(
+                             state.value.raw(),
+                             text_bounds,
+                             left,
+                         );
+ 
+-                    let (right_position, right_offset) =
++                    let (_, right_offset) =
+                         measure_cursor_and_scroll_offset(
+                             state.value.raw(),
+                             text_bounds,
+                             right,
+                         );
+ 
+-                    let width = right_position - left_position;
++                    // Where the text reads right to left, the places run leftwards: the selection spans all of
++                    // them, from the leftmost to the rightmost.
++                    let places = (left..=right).map(|index| {
++                        measure_cursor_and_scroll_offset(
++                            state.value.raw(),
++                            text_bounds,
++                            index,
++                        )
++                        .0
++                    });
++                    let (from, to) = places.fold(
++                        (f32::INFINITY, f32::NEG_INFINITY),
++                        |(from, to), x| (from.min(x), to.max(x)),
++                    );
++                    let width = to - from;
+ 
+                     (
+                         Some((
+                             renderer::Quad {
+                                 bounds: Rectangle {
+-                                    x: text_bounds.x + left_position,
++                                    x: text_bounds.x + from,
+                                     y: text_bounds.y,
+                                     width,
+                                     height: text_bounds.height,

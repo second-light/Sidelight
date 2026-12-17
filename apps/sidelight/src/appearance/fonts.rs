@@ -422,8 +422,7 @@ mod tests {
             }
         }
         fn right_to_left(on: bool) {
-            let fonts = iced::advanced::graphics::text::font_system();
-            fonts.write().unwrap().set_right_to_left(on);
+            iced::advanced::graphics::text::set_right_to_left(on);
         }
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         right_to_left(on);
@@ -504,5 +503,19 @@ mod tests {
             let falls = |range: std::ops::Range<usize>| x[range].windows(2).all(|p| p[0] > p[1]);
             assert!(rises(0..7) && falls(8..12), "in Arabic {arabic}: {x:?}");
         }
+        // A letter with a vowel mark: after it is past the whole letter, and so is any place past the end.
+        let marked = one_line("iPhone بَ");
+        let run = marked.buffer().layout_runs().next().unwrap();
+        let letter = run.glyphs.iter().filter(|g| g.start >= 7);
+        let left = letter.map(|g| g.x).fold(f32::INFINITY, f32::min);
+        let after = marked.grapheme_position(0, 8).unwrap().x;
+        assert!(
+            (after - left).abs() < 0.5,
+            "after بَ at {after}, the letter from {left}"
+        );
+        assert_eq!(
+            marked.grapheme_position(0, 50),
+            marked.grapheme_position(0, 8)
+        );
     }
 }

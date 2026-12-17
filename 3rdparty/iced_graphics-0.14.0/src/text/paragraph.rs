@@ -353,34 +353,39 @@ impl core::text::Paragraph for Paragraph {
 
         let run = self.internal().buffer.layout_runs().nth(line)?;
 
-        // index counts graphemes in reading order, glyphs are in drawing order (reversed where the text reads right
-        // to left): the cursor goes just after the grapheme before it, on the side that grapheme's reading ends.
+        // index counts graphemes in reading order, glyphs are in drawing order (reversed where a part of the line
+        // reads the other way): the cursor goes just after the grapheme before it, on the side its reading ends.
         let first = run.glyphs.iter().map(|glyph| glyph.start).min()?;
         let end = run.glyphs.iter().map(|glyph| glyph.end).max()?;
         let graphemes = || run.text[first..end].grapheme_indices(false);
         let at = graphemes().nth(index).map_or(end, |(i, _)| first + i);
         let before = match index {
             0 => first,
-            _ => graphemes().nth(index - 1).map_or(first, |(i, _)| first + i),
+            _ => graphemes()
+                .nth(index - 1)
+                .or_else(|| graphemes().last())
+                .map_or(first, |(i, _)| first + i),
         };
-        let glyph = run
-            .glyphs
-            .iter()
-            .find(|glyph| (glyph.start..glyph.end).contains(&before))?;
+        // Every glyph of the grapheme's cluster (a letter and its marks), the widest giving its direction and height.
+        let cluster = || {
+            run.glyphs
+                .iter()
+                .filter(|glyph| (glyph.start..glyph.end).contains(&before))
+        };
+        let glyph = cluster().max_by(|a, b| a.w.total_cmp(&b.w))?;
+        let left = cluster().map(|glyph| glyph.x).fold(f32::INFINITY, f32::min);
+        let right = cluster()
+            .map(|glyph| glyph.x + glyph.w)
+            .fold(f32::NEG_INFINITY, f32::max);
         let count = |range: std::ops::Range<usize>| {
             run.text[range].graphemes(false).count() as f32
         };
-        let done = count(glyph.start..at.min(glyph.end))
+        let done = count(glyph.start..at.clamp(glyph.start, glyph.end))
             / count(glyph.start..glyph.end).max(1.0);
-        let advance = glyph.w
-            * if glyph.level.is_rtl() {
-                1.0 - done
-            } else {
-                done
-            };
+        let done = if glyph.level.is_rtl() { 1.0 - done } else { done };
 
         Some(Point::new(
-            glyph.x + glyph.x_offset * glyph.font_size + advance,
+            left + (right - left) * done,
             glyph.y - glyph.y_offset * glyph.font_size,
         ))
     }
