@@ -494,6 +494,22 @@ mod tests {
         assert_eq!(actions.len(), 3);
     }
 
+    /// A followed app's lines, made again, are the same lines (Open, the device's heading, Check Now, Open GitHub
+    /// Page, Stop Updating, Quit), so a choice among them is heard as Auto Refresh's are.
+    #[test]
+    fn followed_apps_keep_their_lines_when_the_menu_is_made_again() {
+        let (menu, mut lines) = (Menu::new(), Lines::default());
+        let mut apps = AppUpdates::default();
+        apps.apps
+            .push(crate::app_updates::check::tests::followed("a", "U1"));
+        lines.fill(&menu, &kept(0), &apps, false);
+        let before = numbers(menu.hpopupmenu() as _);
+        assert_eq!(before.len(), 6);
+        let actions = lines.fill(&menu, &kept(0), &apps, false);
+        assert_eq!(numbers(menu.hpopupmenu() as _), before);
+        assert_eq!(actions.len(), 5);
+    }
+
     /// The choice as Windows gives it once the menu closes (WM_COMMAND with the line's number), from a menu made
     /// again since it opened: heard, and Quit. It used to be found nowhere and dropped.
     #[test]
