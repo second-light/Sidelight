@@ -546,10 +546,11 @@ pub fn date_with_year(at: DateTime<Utc>, lang: &str) -> String {
     whole(date.to_string(), lang)
 }
 
-/// In Arabic, a date set apart by marks drawn as nothing, so a name before it can't take its day.
+/// In Arabic, a date set apart by marks drawn as nothing, so a name before it can't take its day. The older
+/// embedding marks: Windows' own menus (the tray) draw the newer isolate marks as boxes.
 fn whole(date: String, lang: &str) -> String {
     match crate::language::reads_from_right(lang) {
-        true => format!("\u{2067}{date}\u{2069}"),
+        true => format!("\u{202B}{date}\u{202C}"),
         false => date,
     }
 }

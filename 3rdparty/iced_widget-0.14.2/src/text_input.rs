@@ -555,23 +555,12 @@ where
                             right,
                         );
 
-                    // Where the text reads right to left, the places run leftwards: then the selection spans all of
-                    // them, from the leftmost to the rightmost.
-                    let (from, to) = if value.to_string().chars().any(|c| {
+                    // Where the text reads right to left, the places run leftwards: see `selection_across`.
+                    let text = value.to_string();
+                    let (from, to) = if text.chars().any(|c| {
                         matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
                     }) {
-                        (left..=right)
-                            .map(|index| {
-                                measure_cursor_and_scroll_offset(
-                                    state.value.raw(),
-                                    text_bounds,
-                                    index,
-                                )
-                                .0
-                            })
-                            .fold((f32::INFINITY, f32::NEG_INFINITY), |(from, to), x| {
-                                (from.min(x), to.max(x))
-                            })
+                        selection_across(state.value.raw(), &text, left, right)
                     } else {
                         (left_position, right_position)
                     };
@@ -1652,6 +1641,39 @@ fn measure_cursor_and_scroll_offset(
     let offset = ((grapheme_position.x + 5.0) - text_bounds.width).max(0.0);
 
     (grapheme_position.x, offset)
+}
+
+/// Where a selection of graphemes `left` to `right` is drawn across a line holding right-to-left letters: from the
+/// leftmost to the rightmost cursor place across it, then out over every letter a place inside it reaches (the first
+/// letter of a part reading the other way has no place at its outer edge), within the text.
+#[doc(hidden)]
+pub fn selection_across<P: text::Paragraph>(
+    paragraph: &P,
+    text: &str,
+    left: usize,
+    right: usize,
+) -> (f32, f32) {
+    let place = |index| paragraph.grapheme_position(0, index).map_or(0.0, |at| at.x);
+    let (mut from, mut to) = (left..=right)
+        .map(place)
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(from, to), x| {
+            (from.min(x), to.max(x))
+        });
+    let inside = |x: f32| {
+        let hit = paragraph.hit_test(Point::new(x, paragraph.min_height() / 2.0));
+        hit.map(text::Hit::cursor).is_some_and(|at| {
+            let before = &text[..at.min(text.len())];
+            (left..=right).contains(&unicode_segmentation::UnicodeSegmentation::graphemes(before, true).count())
+        })
+    };
+    let width = paragraph.min_width();
+    while from > 0.0 && inside(from - 0.5) {
+        from -= 1.0;
+    }
+    while to < width && inside(to + 0.5) {
+        to += 1.0;
+    }
+    (from.max(0.0), to.min(width))
 }
 
 /// Computes the position of the text cursor at the given X coordinate of

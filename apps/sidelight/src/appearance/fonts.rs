@@ -516,4 +516,52 @@ mod tests {
             marked.grapheme_position(0, 8)
         );
     }
+
+    /// A text box's selection over "iPhone أحمد" lights every letter it holds, in either direction (3rdparty
+    /// iced_widget's `selection_across`): all of it from its leftmost to its rightmost letter, "iPhone " alone
+    /// stopping where the Arabic starts.
+    #[test]
+    fn a_selection_lights_all_it_holds() {
+        use iced::widget::text_input::selection_across;
+        let name = "iPhone أحمد";
+        let spans = || {
+            let paragraph = one_line(name);
+            let run = paragraph.buffer().layout_runs().next().unwrap();
+            let drawn = |g: &iced::advanced::graphics::text::cosmic_text::LayoutGlyph| {
+                g.x + g.x_offset * g.font_size
+            };
+            let ink = run.glyphs.iter().fold((f32::INFINITY, 0f32), |(l, r), g| {
+                (l.min(drawn(g)), r.max(drawn(g) + g.w))
+            });
+            let words = run
+                .glyphs
+                .iter()
+                .filter(|g| g.start < 6)
+                .map(|g| drawn(g) + g.w);
+            let arabic = run.glyphs.iter().filter(|g| g.start >= 7).map(drawn);
+            let all = selection_across(&paragraph, name, 0, 11);
+            let start = selection_across(&paragraph, name, 0, 7);
+            (
+                ink,
+                all,
+                start,
+                words.fold(0f32, f32::max),
+                arabic.fold(f32::INFINITY, f32::min),
+            )
+        };
+        for arabic in [false, true] {
+            let (ink, all, start, iphone, arabic_at) = laid_out_from_right(arabic, spans);
+            let near = |a: f32, b: f32| (a - b).abs() < 1.0;
+            assert!(
+                near(all.0, ink.0) && near(all.1, ink.1),
+                "in Arabic {arabic}: all {all:?}, ink {ink:?}"
+            );
+            if !arabic {
+                assert!(
+                    start.1 >= iphone && start.1 < arabic_at + 1.0,
+                    "{start:?}: iPhone to {iphone}, Arabic from {arabic_at}"
+                );
+            }
+        }
+    }
 }
