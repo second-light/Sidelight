@@ -99,7 +99,8 @@ fn poll_ticks(secs: &u64) -> futures::channel::mpsc::UnboundedReceiver<Message> 
 /// scrolls Settings to its end. `add-tv`, `code <digits>` and `pair` do the Apple TV box's steps,
 /// `open <app file>` drops a file on the window, `auto-refresh` ticks Auto Refresh, `install` presses
 /// Install, `refresh <udid> <kept app>` is the tray's Refresh Now and `choose-tv <udid>` chooses a TV.
-/// `update` and `later` press the update box's buttons; `sign-in`, `email`, `password` and `next` the sign-in's.
+/// `update` and `later` press the update box's buttons; `sign-in`, `email`, `password` and `next` the sign-in's;
+/// `github <link>`, `github-next` and `github-cancel` do the Install from GitHub box's steps.
 fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Message> {
     let (tx, rx) = futures::channel::mpsc::unbounded();
     let path = path.clone();
@@ -122,6 +123,9 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                     "code" => Message::TvPairing(tv_pairing::Message::Code(rest.into())),
                     "pair" => Message::TvPairing(tv_pairing::Message::Pair),
                     "open" => Message::Main(general::Message::Dropped(vec![rest.into()])),
+                    "github" => Message::GitHubPaste(Some(rest.into()), false),
+                    "github-next" => Message::GitHubLink(github_link::Message::Next),
+                    "github-cancel" => Message::GitHubLink(github_link::Message::Cancel),
                     "auto-refresh" => {
                         Message::Install(package::Message::Set(package::Flag::AutoRefresh, true))
                     }
