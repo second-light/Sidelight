@@ -4,14 +4,14 @@ use std::sync::{Arc, Mutex};
 
 use futures::channel::oneshot;
 use iced::Alignment::Center;
-use iced::widget::{Column, Space, column, container, row, text};
+use iced::widget::{Column, Space, column, container, text};
 use iced::{Element, Fill, Task, padding};
 use rust_i18n::t;
 use sidelight_utils::Device;
 use sidelight_utils::apple_tv::{self, Waiting};
 
 use super::code_entry::{self, DIGITS};
-use super::parts::{choices, help, menu_item};
+use super::parts::{self, choices, help, lined, menu_item, reading};
 use crate::appearance::{self, INTER_SEMIBOLD, Look, Symbol, style, symbol};
 use crate::background::{self, Threads};
 
@@ -165,15 +165,9 @@ impl Pairing {
 
     /// The box over the whole window, like a question's.
     pub fn view(&self, look: Look) -> Element<'_, Message> {
-        let title = row![
-            symbol(Symbol::Tv, 16.0, look.accent),
-            text(t!("tv_pair_title")).size(14).font(INTER_SEMIBOLD),
-        ]
-        .spacing(9)
-        .align_y(Center);
+        let title = parts::box_title(Symbol::Tv, look.accent, t!("tv_pair_title").into());
         let said = |words: String| {
-            text(words)
-                .size(appearance::TEXT)
+            lined(text(words).size(appearance::TEXT))
                 .line_height(1.45)
                 .color(look.dim)
         };
@@ -188,12 +182,11 @@ impl Pairing {
             ))
         };
         let tv_row = |place: usize, tv: &Waiting| {
-            let name = row![
-                symbol(Symbol::Tv, 16.0, look.accent),
-                text(tv.name.clone()).font(INTER_SEMIBOLD),
-            ]
-            .spacing(8)
-            .align_y(Center);
+            let name = reading(vec![
+                symbol(Symbol::Tv, 16.0, look.accent).into(),
+                text(tv.name.clone()).font(INTER_SEMIBOLD).into(),
+            ]);
+            let name = parts::at_start(name.spacing(8).align_y(Center));
             menu_item(look, false, name, Message::Chosen(place))
         };
         let pair = t!("tv_pair_go").to_string();
@@ -202,7 +195,7 @@ impl Pairing {
             Step::Looking(found) if found.is_empty() => (
                 column![
                     said(t!("tv_pair_where").into()),
-                    help(t!("tv_pair_looking"), look.dim),
+                    lined(help(t!("tv_pair_looking"), look.dim)),
                 ]
                 .spacing(10)
                 .into(),
@@ -236,7 +229,7 @@ impl Pairing {
                 (pair, None),
             ),
             Step::Failed(tv) => (
-                text(t!("tv_pair_failed", tv = tv.name))
+                lined(text(t!("tv_pair_failed", tv = tv.name)))
                     .size(appearance::TEXT)
                     .line_height(1.45)
                     .color(look.amber_dot)
@@ -246,7 +239,7 @@ impl Pairing {
             ),
         };
         let dialog = container(
-            column![title, container(words).padding(padding::top(8).left(25)),]
+            column![title, container(words).padding(parts::indent(8.0, 0.0))]
                 .push(code.map(|code| container(code).padding(padding::top(14))))
                 .push(Space::new().height(16))
                 .push(choices(

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
-use iced::widget::{Column, Space, button, column, container, progress_bar, row, text};
+use iced::widget::{Column, Space, button, column, container, text};
 use iced::{Center, Element, Fill, Padding, padding};
 use rust_i18n::t;
 use sidelight_utils::Package;
@@ -15,10 +15,8 @@ use sidelight_utils::github_releases::{
 };
 use sidelight_utils::self_update::Download;
 
-use super::parts::{choices, help, labelled, text_field, words};
-use crate::appearance::{
-    self, INTER_MEDIUM, INTER_SEMIBOLD, Look, Symbol, radio, style, symbol, tick,
-};
+use super::parts::{self, at_start, choices, help, labelled, lined, reading, text_field, words};
+use crate::appearance::{self, INTER_MEDIUM, Look, Symbol, radio, style, tick};
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -297,21 +295,13 @@ impl LinkBox {
     }
 
     pub fn view(&self, look: Look) -> Element<'_, Message> {
-        let title = row![
-            symbol(Symbol::Link, 16.0, look.accent),
-            text(t!("github_box_title")).size(14).font(INTER_SEMIBOLD),
-        ]
-        .spacing(9)
-        .align_y(Center);
+        let title = parts::box_title(Symbol::Link, look.accent, t!("github_box_title").into());
         let said = |words: String| {
-            container(
-                text(words)
-                    .size(appearance::TEXT)
-                    .line_height(1.45)
-                    .color(look.dim),
-            )
-            .padding(padding::top(8).left(25))
+            let words = lined(text(words).size(appearance::TEXT));
+            container(words.line_height(1.45).color(look.dim)).padding(parts::indent(8.0, 0.0))
         };
+        let labelled = |name, field| labelled(look, name, field).align_x(parts::start());
+        let refused = |refusal: Option<String>| refusal.map(|r| lined(help(r, look.red)));
         let mut body = Column::new().spacing(12);
         let mut top = column![title];
         let next = match &self.stage {
@@ -321,9 +311,9 @@ impl LinkBox {
                     .on_input(Message::Typed)
                     .width(Fill);
                 let field = column![appearance::field_ring(look, field)]
-                    .push(self.refusal.clone().map(|r| help(r, look.red)))
+                    .push(refused(self.refusal.clone()))
                     .spacing(4);
-                body = body.push(labelled(look, t!("github_box_field"), field));
+                body = body.push(labelled(t!("github_box_field"), field));
                 match self.stage {
                     Stage::Reading => (t!("github_box_reading").to_string(), None),
                     _ => (
@@ -354,17 +344,18 @@ impl LinkBox {
                     ))
                 } else {
                     newer_test.map(|newer| words(newer, appearance::TEXT_HELP, look.dim))
-                };
+                }
+                .map(lined);
                 if let Some(note) = note {
-                    let line = row![
+                    let line = reading(vec![
                         button(tick(look, self.use_tests))
                             .padding(0)
                             .style(move |_, s| style::bare(look, s))
-                            .on_press(Message::UseTests(!self.use_tests)),
-                        words(t!("github_box_use_tests"), appearance::TEXT, look.text),
-                    ]
-                    .spacing(9)
-                    .align_y(Center);
+                            .on_press(Message::UseTests(!self.use_tests))
+                            .into(),
+                        words(t!("github_box_use_tests"), appearance::TEXT, look.text).into(),
+                    ]);
+                    let line = at_start(line.spacing(9).align_y(Center));
                     body = body.push(column![note, line].spacing(8));
                 }
                 let mut list = Column::new();
@@ -373,11 +364,11 @@ impl LinkBox {
                         list = list.push(super::parts::line(look));
                     }
                     let on = i == self.chosen;
-                    let entry = row![
-                        radio(look, on),
-                        words(file.name.clone(), appearance::TEXT, look.text).width(Fill),
-                        words(mb(file.file.size), appearance::TEXT_HELP, look.dim),
-                    ]
+                    let entry = reading(vec![
+                        radio(look, on).into(),
+                        lined(words(file.name.clone(), appearance::TEXT, look.text)).into(),
+                        words(mb(file.file.size), appearance::TEXT_HELP, look.dim).into(),
+                    ])
                     .spacing(10)
                     .align_y(Center);
                     list = list.push(
@@ -391,15 +382,13 @@ impl LinkBox {
                 let list = container(list)
                     .padding(1)
                     .style(move |_| style::group(look));
+                let which_help =
+                    words(t!("github_box_which_help"), appearance::TEXT_HELP, look.dim);
                 body = body.push(labelled(
-                    look,
                     t!("github_box_which"),
-                    column![
-                        list,
-                        words(t!("github_box_which_help"), appearance::TEXT_HELP, look.dim)
-                    ]
-                    .push(self.refusal.clone().map(|r| help(r, look.red)))
-                    .spacing(6),
+                    column![list, lined(which_help)]
+                        .push(refused(self.refusal.clone()))
+                        .spacing(6),
                 ));
                 (t!("github_box_next").to_string(), Some(Message::Next))
             }
@@ -409,20 +398,19 @@ impl LinkBox {
                 top = top.push(said(release.unwrap_or_default()));
                 let name = self.files().get(self.chosen).map(|f| f.name.clone());
                 let going = column![
-                    row![
-                        words(name.unwrap_or_default(), appearance::TEXT, look.text)
+                    reading(vec![
+                        lined(words(name.unwrap_or_default(), appearance::TEXT, look.text))
                             .font(INTER_MEDIUM)
-                            .width(Fill),
+                            .into(),
                         words(
                             t!("github_box_of", done = mb(*done), total = mb(*total)),
                             appearance::TEXT_HELP,
                             look.dim
-                        ),
-                    ]
+                        )
+                        .into(),
+                    ])
                     .align_y(Center),
-                    progress_bar(0.0..=1.0, *done as f32 / (*total).max(1) as f32)
-                        .girth(6.0)
-                        .style(move |_| style::bar(look, 6.0)),
+                    parts::progress(look, *done as f32 / (*total).max(1) as f32),
                 ]
                 .spacing(8);
                 body = body.push(going);
