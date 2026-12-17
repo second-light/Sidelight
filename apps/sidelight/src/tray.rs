@@ -132,6 +132,9 @@ impl Lines {
                 if crate::busy::holder(udid) == Some(crate::busy::Holder::PhoneInstall) {
                     name = format!("{name} · {}", t!("tray_installing_from_phone"));
                 }
+                if !under.is_empty() {
+                    under.push(making.separator(&format!("separator-{udid}")));
+                }
                 let heading = making.line(&format!("header-{udid}"), &name, |id, name| {
                     MenuItemKind::MenuItem(MenuItem::with_id(id, name, false, None))
                 });
@@ -168,7 +171,6 @@ impl Lines {
                     );
                     under.push(entry);
                 }
-                under.push(making.separator(&format!("separator-{udid}")));
             }
             put(auto_refresh.as_submenu_unchecked(), &under, &making.renamed);
             top.extend([auto_refresh, making.separator("separator-end")]);
@@ -187,6 +189,9 @@ impl Lines {
             for udid in devices {
                 let on_device: Vec<&FollowedApp> =
                     apps.apps.iter().filter(|a| a.udid == udid).collect();
+                if !under.is_empty() {
+                    under.push(making.separator(&format!("updates-separator-{udid}")));
+                }
                 let heading = making.line(
                     &format!("updates-header-{udid}"),
                     &on_device[0].device_name,
@@ -217,7 +222,6 @@ impl Lines {
                     );
                     under.push(entry);
                 }
-                under.push(making.separator(&format!("updates-separator-{udid}")));
             }
             put(updates.as_submenu_unchecked(), &under, &making.renamed);
             top.extend([updates, making.separator("updates-separator-end")]);
