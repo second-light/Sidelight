@@ -6,17 +6,27 @@ starts. set_bars_on_left(true) moves a vertical bar, its track and its
 handle to their mirror places across the list, for every scrollable;
 the handle is dragged up and down only, so nothing else changes.
 Horizontal bars are left as they are, so a list scrolling both ways
-keeps the corner between its bars on the right. Off by default, so
-nothing moves unless the app asks.
+keeps the corner between its bars, and the square filling it, on the
+right. Off by default, so nothing moves unless the app asks.
 ---
- src/scrollable.rs | 24 +++++++++++++++++++++---
- 1 file changed, 21 insertions(+), 3 deletions(-)
+ src/scrollable.rs | 27 +++++++++++++++++++++++----
+ 1 file changed, 23 insertions(+), 4 deletions(-)
 
 diff --git a/src/scrollable.rs b/src/scrollable.rs
-index 91d6c02..457880e 100644
+index 91d6c02..3ebaefe 100644
 --- a/src/scrollable.rs
 +++ b/src/scrollable.rs
-@@ -1936,6 +1936,24 @@ struct Scrollbars {
+@@ -1278,7 +1278,8 @@ where
+                             renderer.fill_quad(
+                                 renderer::Quad {
+                                     bounds: Rectangle {
+-                                        x: y.bounds.x,
++                                        // The corner where the bars meet, on the right even with bars on the left.
++                                        x: on_left(y.bounds, bounds).x,
+                                         y: x.bounds.y,
+                                         width: y.bounds.width,
+                                         height: x.bounds.height,
+@@ -1936,6 +1937,24 @@ struct Scrollbars {
      x: Option<internals::Scrollbar>,
  }
  
@@ -41,7 +51,7 @@ index 91d6c02..457880e 100644
  impl Scrollbars {
      /// Create y and/or x scrollbar(s) if content is overflowing the [`Scrollable`] bounds.
      fn new(
-@@ -2010,13 +2028,13 @@ impl Scrollbars {
+@@ -2010,13 +2029,13 @@ impl Scrollbars {
                  };
  
                  Some(internals::Scroller {

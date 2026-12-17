@@ -643,13 +643,15 @@ impl<M> Widget<M, Theme, Renderer> for Shift<'_, M> {
 /// The window: in a language read from the right (Arabic), laid out as for English, then every part moved to its
 /// mirror place in its parent. Words, symbols and pictures are drawn as they are.
 pub(crate) fn reading_order<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
-    match crate::language::right_to_left() {
-        true => Element::new(Shift {
-            mirror: true,
-            ..Shift::new(content)
-        }),
-        false => content,
-    }
+    mirrored(crate::language::right_to_left(), content)
+}
+
+/// The same shape mirrored or not, so a language change keeps what the window holds (a list's place, typing).
+fn mirrored<'a, M: 'a>(mirror: bool, content: Element<'a, M>) -> Element<'a, M> {
+    Element::new(Shift {
+        mirror,
+        ..Shift::new(content)
+    })
 }
 
 /// Reads from the left in every language (a code's digits).
@@ -781,6 +783,29 @@ mod tests {
         assert_eq!((label.x, label.y, label.width), (30.0, 4.0, 60.0));
         assert_eq!((icon.x, icon.y), (4.0, 6.0));
         assert_eq!(places(&flip(&mirrored)), places(&row));
+    }
+
+    #[test]
+    fn a_language_change_keeps_what_the_window_holds() {
+        type Input = iced::widget::text_input::State<
+            <Renderer as iced::advanced::text::Renderer>::Paragraph,
+        >;
+        fn input(tree: &mut Tree) -> Option<&mut Input> {
+            let here = matches!(&tree.state, widget::tree::State::Some(s) if s.downcast_ref::<Input>().is_some());
+            match (&mut tree.state, here) {
+                (widget::tree::State::Some(state), true) => state.downcast_mut::<Input>(),
+                _ => tree.children.iter_mut().find_map(input),
+            }
+        }
+        let page = || -> Element<'static, ()> {
+            iced::widget::container(iced::widget::text_input("", "")).into()
+        };
+        let mut tree = Tree::new(&mirrored(false, page()));
+        input(&mut tree).unwrap().focus();
+        for mirror in [true, false] {
+            tree.diff(&mirrored(mirror, page()));
+            assert!(input(&mut tree).unwrap().is_focused(), "{mirror}");
+        }
     }
 
     #[test]

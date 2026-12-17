@@ -1278,7 +1278,8 @@ where
                             renderer.fill_quad(
                                 renderer::Quad {
                                     bounds: Rectangle {
-                                        x: y.bounds.x,
+                                        // The corner where the bars meet, on the right even with bars on the left.
+                                        x: on_left(y.bounds, bounds).x,
                                         y: x.bounds.y,
                                         width: y.bounds.width,
                                         height: x.bounds.height,
