@@ -14,6 +14,7 @@ pub fn use_words(chosen: Option<&str>) {
     );
     rust_i18n::set_locale(&file);
     iced::advanced::graphics::text::set_right_to_left(right_to_left());
+    iced::widget::scrollable::set_bars_on_left(right_to_left());
 }
 
 /// Whether the app's words read from the right (Arabic).
