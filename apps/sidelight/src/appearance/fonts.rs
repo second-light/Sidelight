@@ -410,4 +410,54 @@ mod tests {
             }
         }
     }
+
+    /// In Arabic a line starting with a name still reads from the right: the name first, on the right, then the date
+    /// as day, month, year (3rdparty cosmic-text's `set_right_to_left`, and dates kept whole by `remote::date_with_year`).
+    #[test]
+    fn arabic_lines_starting_with_a_name_read_from_the_right() {
+        use iced::advanced::graphics::text::{Paragraph, cosmic_text};
+        use iced::advanced::text::{self, Paragraph as _};
+        // Whether the line reads from the right, and where each of `words` starts across it.
+        let laid_out = |content: &str, words: &[&str]| {
+            let paragraph = Paragraph::with_text(text::Text {
+                content,
+                bounds: iced::Size::new(600.0, f32::INFINITY),
+                size: 13.0.into(),
+                line_height: text::LineHeight::Relative(1.45),
+                font: INTER,
+                align_x: text::Alignment::Default,
+                align_y: iced::alignment::Vertical::Top,
+                shaping: text::Shaping::Advanced,
+                wrapping: text::Wrapping::Word,
+            });
+            let run = paragraph.buffer().layout_runs().next().unwrap();
+            let x = |word: &str| {
+                let at = content.find(word).unwrap();
+                let glyph = run.glyphs.iter().find(|g| (g.start..g.end).contains(&at));
+                glyph.unwrap().x
+            };
+            (run.rtl, words.iter().map(|w| x(w)).collect::<Vec<_>>())
+        };
+        let noon = chrono::NaiveDate::from_ymd_opt(2026, 12, 16)
+            .unwrap()
+            .and_hms_opt(12, 0, 0);
+        let date = crate::screen::remote::date_with_year(noon.unwrap().and_utc(), "ar");
+        let line = format!("Provenance alpha · {date}");
+        let words = ["Provenance", "16", "ديسمبر", "2026"];
+        cosmic_text::set_right_to_left(true);
+        let (rtl, x) = laid_out(&line, &words);
+        let english = laid_out("Provenance alpha · 16 December 2026", &[]).0;
+        cosmic_text::set_right_to_left(false);
+        // From the right: the name, the day, the month, the year.
+        let read_from_right = x.windows(2).all(|pair| pair[0] > pair[1]);
+        assert!(rtl && read_from_right, "{line}: {words:?} at {x:?}");
+        assert!(
+            !english,
+            "a line with no Arabic in it keeps reading from the left"
+        );
+        assert!(
+            !laid_out(&line, &[]).0,
+            "the switch off: from the first letter, as before"
+        );
+    }
 }

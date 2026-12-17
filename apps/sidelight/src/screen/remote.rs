@@ -539,9 +539,19 @@ pub fn date(at: DateTime<Utc>) -> String {
 
 /// A date a year or so away in `lang`, with its year (when a certificate runs out).
 pub fn date_with_year(at: DateTime<Utc>, lang: &str) -> String {
-    at.with_timezone(&Local)
-        .format_localized(&t!("date_year", locale = lang), names_for(lang))
-        .to_string()
+    let order = t!("date_year", locale = lang);
+    let date = at
+        .with_timezone(&Local)
+        .format_localized(&order, names_for(lang));
+    whole(date.to_string(), lang)
+}
+
+/// In Arabic, a date set apart by marks drawn as nothing, so a name before it can't take its day.
+fn whole(date: String, lang: &str) -> String {
+    match crate::language::reads_from_right(lang) {
+        true => format!("\u{2067}{date}\u{2069}"),
+        false => date,
+    }
 }
 
 /// A date in words in `lang`: the order its locale file gives (`date_long` with the weekday,
@@ -552,9 +562,10 @@ pub fn in_words(at: DateTime<Utc>, long: bool, lang: &str) -> String {
     } else {
         t!("date_short", locale = lang)
     };
-    at.with_timezone(&Local)
-        .format_localized(&order, names_for(lang))
-        .to_string()
+    let date = at
+        .with_timezone(&Local)
+        .format_localized(&order, names_for(lang));
+    whole(date.to_string(), lang)
 }
 
 /// The date library's month and day names for one of Sidelight's `locales/` files (English otherwise).

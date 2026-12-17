@@ -90,7 +90,7 @@ pub(super) fn help<'a>(content: impl Into<String>, color: Color) -> text::Text<'
 
 /// Where a box's lines start: the right in Arabic, which reads from the right (the pages keep their layout).
 pub(super) fn start() -> Horizontal {
-    match rust_i18n::locale().starts_with("ar") {
+    match crate::language::right_to_left() {
         true => Horizontal::Right,
         false => Horizontal::Left,
     }
