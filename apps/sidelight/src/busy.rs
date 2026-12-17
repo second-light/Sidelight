@@ -86,19 +86,20 @@ pub(crate) fn refused(holder: Holder) -> String {
     }
 }
 
+/// Tests holding or asking for an install take turns with this, since one install anywhere refuses another.
+#[cfg(test)]
+pub(crate) fn installs_in_turn() -> std::sync::MutexGuard<'static, ()> {
+    static ONE_INSTALL_AT_A_TIME: Mutex<()> = Mutex::new(());
+    ONE_INSTALL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // The guard is the whole app's: each test uses its own made-up devices, and the tests that hold an install take
-    // turns, since one install anywhere refuses another.
-    static ONE_INSTALL_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn installs_in_turn() -> std::sync::MutexGuard<'static, ()> {
-        ONE_INSTALL_AT_A_TIME
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
+    // The guard is the whole app's: each test uses its own made-up devices, and takes turns for installs.
 
     #[test]
     fn refresh_now_during_a_pass_waits() {

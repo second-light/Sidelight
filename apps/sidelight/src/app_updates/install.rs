@@ -821,6 +821,8 @@ mod tests {
 
     #[test]
     fn held_device_waits() {
+        // Its update is refused by the refresh, not by another test's install.
+        let _turn = crate::busy::installs_in_turn();
         let (app, list, _) = waiting("held");
         let fake = Fake {
             held: true,

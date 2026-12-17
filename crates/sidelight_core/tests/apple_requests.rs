@@ -1586,7 +1586,8 @@ fn anisette_headers() {
     }
     let now = anisette(&dir);
     let old = AnisetteData {
-        generated_at: SystemTime::now() - Duration::from_secs(61),
+        // Well past the minute, so a clock step back meanwhile can't bring it under.
+        generated_at: SystemTime::now() - Duration::from_secs(120),
         ..anisette(&dir)
     };
     let ahead = AnisetteData {
