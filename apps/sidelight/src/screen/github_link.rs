@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
-use iced::widget::{Column, Space, button, column, container, text};
+use iced::widget::{Column, Space, button, column, container};
 use iced::{Center, Element, Fill, Padding, padding};
 use rust_i18n::t;
 use sidelight_utils::Package;
@@ -153,7 +153,8 @@ impl LinkBox {
         self.offered().map_or(&[], |o| &o.release.apps)
     }
 
-    /// A test version newer than the stable release, ticked or not, so the tick stays to untick.
+    /// A test version newer than the stable release, ticked or not: the tick shows (and stays to untick) only then.
+    /// Never on a page with test versions only, where there is nothing to switch.
     fn newer_test(&self) -> Option<&GhRelease> {
         offer(&self.releases, false).and_then(|o| o.newer_test)
     }
@@ -240,7 +241,7 @@ impl LinkBox {
     /// The releases are in: refused, the files shown, or (one file and nothing to choose) the download started.
     fn read(&mut self, free_space: impl Fn() -> Option<u64>) -> Action {
         self.stage = Stage::Enter;
-        let Some(offered) = self.offered() else {
+        let Some(offered) = offer(&self.releases, false) else {
             self.refusal = Some(t!("github_refused_no_app").into());
             return Action::Nothing;
         };
@@ -302,8 +303,7 @@ impl LinkBox {
     pub fn view(&self, look: Look) -> Element<'_, Message> {
         let title = parts::box_title(Symbol::Link, look.accent, t!("github_box_title").into());
         let said = |words: String| {
-            let words = lined(text(words).size(appearance::TEXT));
-            container(words.line_height(1.45).color(look.dim)).padding(parts::indent(8.0, 0.0))
+            container(parts::box_words(look, words)).padding(parts::indent(8.0, 0.0))
         };
         let labelled = |name, field| labelled(look, name, field).align_x(parts::start());
         let refused = |refusal: Option<String>| refusal.map(|r| lined(help(r, look.red)));
@@ -332,26 +332,24 @@ impl LinkBox {
                 let offered = self.offered();
                 let release = offered.as_ref().map(|o| self.release_line(o.release));
                 top = top.push(said(release.unwrap_or_default()));
-                let newer_test = self.newer_test().map(|newer| {
-                    let name = self.page.as_ref().map_or("", |p| p.name.as_str());
-                    t!(
-                        "github_box_newer_test",
-                        name = release_title(name, &newer.tag),
-                        date = day(&newer.published)
-                    )
-                    .to_string()
-                });
-                let note = if self.tests_only() {
-                    Some(words(
+                if self.tests_only() {
+                    let note = words(
                         t!("github_box_tests_only"),
                         appearance::TEXT_HELP,
                         look.amber_text,
-                    ))
-                } else {
-                    newer_test.map(|newer| words(newer, appearance::TEXT_HELP, look.dim))
+                    );
+                    body = body.push(lined(note));
                 }
-                .map(lined);
-                if let Some(note) = note {
+                if let Some(newer) = self.newer_test() {
+                    let name = self.page.as_ref().map_or("", |p| p.name.as_str());
+                    let newer = t!(
+                        "github_box_newer_test",
+                        name = release_title(name, &newer.tag),
+                        date = day(&newer.published)
+                    );
+                    // Once ticked, the line above names the test version already.
+                    let note = (!self.use_tests)
+                        .then(|| lined(words(newer, appearance::TEXT_HELP, look.dim)));
                     let line = reading(vec![
                         button(tick(look, self.use_tests))
                             .padding(0)
@@ -361,7 +359,7 @@ impl LinkBox {
                         words(t!("github_box_use_tests"), appearance::TEXT, look.text).into(),
                     ]);
                     let line = at_start(line.spacing(9).align_y(Center));
-                    body = body.push(column![note, line].spacing(8));
+                    body = body.push(Column::new().push(note).push(line).spacing(8));
                 }
                 let mut list = Column::new();
                 for (i, file) in self.files().iter().enumerate() {
@@ -705,6 +703,21 @@ mod tests {
         assert_eq!(b.newer_test().map(|r| r.tag.as_str()), Some("alpha"));
         b.update(Message::UseTests(false), PLENTY);
         assert_eq!(b.offered().unwrap().release.tag, "3.3.0");
+    }
+
+    #[test]
+    fn no_tick_with_test_versions_only() {
+        let nightly = release(
+            "nightly",
+            true,
+            vec![
+                asset("A.ipa", 30_000_000, true),
+                asset("B.ipa", 30_000_000, true),
+            ],
+        );
+        let (b, _) = opened(false, read(vec![nightly]));
+        assert!(b.tests_only());
+        assert!(b.newer_test().is_none());
     }
 
     #[test]

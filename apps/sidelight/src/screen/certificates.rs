@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use iced::Alignment::Center;
-use iced::widget::{Column, Space, column, container, row, text};
+use iced::widget::{Column, Space, column, container, row};
 use iced::{Element, Fill, Task, padding};
 use rust_i18n::t;
 use sidelight_core::MobileProvision;
@@ -131,7 +131,7 @@ impl AddBox {
             let chosen = container(lined(words(shown, appearance::TEXT, look.text)))
                 .width(Fill)
                 .center_y(appearance::FIELD_H)
-                .padding(padding::horizontal(11))
+                .padding(parts::from_start(11.0))
                 .style(move |_| style::group(look));
             let pick = small(look, t!("certificate_choose").into(), None, Some(choose));
             let line = reading(vec![chosen.into(), pick]);
@@ -169,10 +169,7 @@ impl AddBox {
                     file(p12, Message::ChooseP12, Field::Certificate),
                 ))
                 .push(labelled(t!("certificate_field_password"), password));
-            let line = lined(text(t!("certificate_box_text").to_string()))
-                .size(appearance::TEXT)
-                .line_height(1.45)
-                .color(look.dim);
+            let line = parts::box_words(look, t!("certificate_box_text").into());
             said = Some(container(line).padding(parts::indent(8.0, 0.0)));
         }
         let add = self.ready().then_some(Message::Add);

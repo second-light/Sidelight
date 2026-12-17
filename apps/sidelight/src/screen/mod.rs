@@ -1257,11 +1257,7 @@ impl Sidelight {
         use appearance::{Symbol, style};
         let look = self.look();
         let title = parts::box_title(Symbol::Alert, look.amber_dot, question.title.clone());
-        let words = text(&question.message)
-            .size(appearance::TEXT)
-            .line_height(1.45)
-            .color(look.dim);
-        let words = parts::lined(words);
+        let words = parts::box_words(look, question.message.clone());
         // A question with rows: Revoke once one is picked.
         let go = match question.choices.is_empty() {
             true => (t!("continue").into(), Some(Message::Answered(true))),

@@ -111,7 +111,6 @@ const WIDTH: f32 = 530.0;
 const STEPS_MAX_H: f32 = 364.0 + appearance::TITLE_BAR;
 
 pub fn view<'a>(look: Look, guide: Guide) -> Element<'a, Message> {
-    // Each step's mark on the side reading starts from.
     let said = |words: String| parts::lined(parts::words(words, appearance::TEXT, look.text));
     let mut steps = Column::new().spacing(10);
     for part in guide.parts() {
@@ -122,6 +121,7 @@ pub fn view<'a>(look: Look, guide: Guide) -> Element<'a, Message> {
             } else {
                 "•".into()
             };
+            // Each step's mark on the side reading starts from.
             let mark = parts::words(mark, appearance::TEXT, look.dim)
                 .width(Fixed(16.0))
                 .align_x(parts::start());

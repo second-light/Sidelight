@@ -109,14 +109,28 @@ pub(super) fn lined<'a>(words: text::Text<'a>) -> text::Text<'a> {
     words.width(Fill).align_x(start())
 }
 
-/// Room before a box's words, on the side reading starts from: in line with its title's words.
+/// A box's dim words.
+pub(super) fn box_words<'a>(look: Look, words: String) -> text::Text<'a> {
+    lined(
+        text(words)
+            .size(appearance::TEXT)
+            .line_height(1.45)
+            .color(look.dim),
+    )
+}
+
+/// `room` before reading starts.
+pub(super) fn from_start(room: f32) -> Padding {
+    match start() {
+        Horizontal::Right => Padding::ZERO.right(room),
+        _ => Padding::ZERO.left(room),
+    }
+}
+
+/// Room before a box's words, in line with its title's.
 pub(super) const INDENT: f32 = 25.0;
 pub(super) fn indent(top: f32, bottom: f32) -> Padding {
-    let room = Padding::ZERO.top(top).bottom(bottom);
-    match start() {
-        Horizontal::Right => room.right(INDENT),
-        _ => room.left(INDENT),
-    }
+    from_start(INDENT).top(top).bottom(bottom)
 }
 
 /// A part of a box set where reading starts.

@@ -12,7 +12,7 @@ use sidelight_utils::apple_tv::{self, Waiting};
 
 use super::code_entry::{self, DIGITS};
 use super::parts::{self, choices, help, lined, menu_item, reading};
-use crate::appearance::{self, INTER_SEMIBOLD, Look, Symbol, style, symbol};
+use crate::appearance::{INTER_SEMIBOLD, Look, Symbol, style, symbol};
 use crate::background::{self, Threads};
 
 /// The code field's id, to put the typing in it.
@@ -166,11 +166,7 @@ impl Pairing {
     /// The box over the whole window, like a question's.
     pub fn view(&self, look: Look) -> Element<'_, Message> {
         let title = parts::box_title(Symbol::Tv, look.accent, t!("tv_pair_title").into());
-        let said = |words: String| {
-            lined(text(words).size(appearance::TEXT))
-                .line_height(1.45)
-                .color(look.dim)
-        };
+        let said = |words: String| parts::box_words(look, words);
         let code = |sent: bool| {
             let submit = (!sent).then_some(Message::Pair);
             Some(code_entry::view(
@@ -229,9 +225,7 @@ impl Pairing {
                 (pair, None),
             ),
             Step::Failed(tv) => (
-                lined(text(t!("tv_pair_failed", tv = tv.name)))
-                    .size(appearance::TEXT)
-                    .line_height(1.45)
+                said(t!("tv_pair_failed", tv = tv.name).into())
                     .color(look.amber_dot)
                     .into(),
                 None,

@@ -262,8 +262,7 @@ fn said<'a>(look: Look, words: String) -> Element<'a, Message> {
         .lines()
         .map(|line| balance(line, WORDS_W, appearance::TEXT, INTER))
         .collect();
-    let lines = text(lines.join("\n")).size(appearance::TEXT);
-    parts::lined(lines.line_height(1.45).color(look.dim)).into()
+    parts::box_words(look, lines.join("\n")).into()
 }
 
 /// The release's page on GitHub ("What's New", or "Release Notes" under a summary), dim, and the text colour under
@@ -395,7 +394,7 @@ mod tests {
                     wrong.push(format!("{locale} {key}: {width:.0} > {room:.0}: {words}"));
                 }
             }
-            // Why it stopped fits in the offered words' two lines, so the box stays its size.
+            // Why it stopped, and the tray's and notice's words, fit in the offered words' two lines.
             for key in failures.into_iter().chain(["update_tray", "update_notice"]) {
                 let words = said(key);
                 let lines = |line| balance(line, WORDS_W - SPARE, TEXT, INTER).lines().count();
