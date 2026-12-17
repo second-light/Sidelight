@@ -1,6 +1,6 @@
 //! The icon in the menu bar (Mac) or the notification area (Windows, Linux), and its menu: Open, Update Available,
 //! each app kept for Auto Refresh with when it runs out (Refresh Now, Forget), and Quit.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rust_i18n::t;
 use sidelight_store::{AccountStore, AppUpdates, FollowedApp, RefreshApp};
@@ -108,6 +108,7 @@ impl Lines {
             last: &mut self.0,
             lines: HashMap::new(),
             actions: HashMap::new(),
+            renamed: HashSet::new(),
         };
         let mut top = vec![making.item("open", &t!("tray_open"), TrayAction::Show)];
         if update {
@@ -160,12 +161,16 @@ impl Lines {
                         &t!("tray_forget"),
                         forget,
                     );
-                    put(entry.as_submenu_unchecked(), &[refresh, forget]);
+                    put(
+                        entry.as_submenu_unchecked(),
+                        &[refresh, forget],
+                        &making.renamed,
+                    );
                     under.push(entry);
                 }
                 under.push(making.separator(&format!("separator-{udid}")));
             }
-            put(auto_refresh.as_submenu_unchecked(), &under);
+            put(auto_refresh.as_submenu_unchecked(), &under, &making.renamed);
             top.extend([auto_refresh, making.separator("separator-end")]);
         }
 
@@ -205,18 +210,22 @@ impl Lines {
                         &t!("tray_stop_updating"),
                         stop,
                     );
-                    put(entry.as_submenu_unchecked(), &[check, page, stop]);
+                    put(
+                        entry.as_submenu_unchecked(),
+                        &[check, page, stop],
+                        &making.renamed,
+                    );
                     under.push(entry);
                 }
                 under.push(making.separator(&format!("updates-separator-{udid}")));
             }
-            put(updates.as_submenu_unchecked(), &under);
+            put(updates.as_submenu_unchecked(), &under, &making.renamed);
             top.extend([updates, making.separator("updates-separator-end")]);
         }
 
         let quit = t!("tray_quit", app = crate::APP_NAME);
         top.push(making.item("quit", &quit, TrayAction::Quit));
-        put(menu, &top);
+        put(menu, &top, &making.renamed);
         let Making { lines, actions, .. } = making;
         self.0 = lines; // the lines no longer in the menu go
         actions
@@ -228,6 +237,8 @@ struct Making<'a> {
     last: &'a mut HashMap<MenuId, MenuItemKind>,
     lines: HashMap<MenuId, MenuItemKind>,
     actions: HashMap<MenuId, TrayAction>,
+    /// The lines whose words changed, for `put`.
+    renamed: HashSet<MenuId>,
 }
 
 impl Making<'_> {
@@ -241,10 +252,23 @@ impl Making<'_> {
         let id = MenuId::new(id);
         let line = match self.last.remove(&id) {
             Some(line) => {
-                match &line {
-                    MenuItemKind::MenuItem(l) if l.text() != text => l.set_text(text),
-                    MenuItemKind::Submenu(l) if l.text() != text => l.set_text(text),
-                    _ => {}
+                let renamed = match &line {
+                    MenuItemKind::MenuItem(l) => {
+                        l.text() != text && {
+                            l.set_text(text);
+                            true
+                        }
+                    }
+                    MenuItemKind::Submenu(l) => {
+                        l.text() != text && {
+                            l.set_text(text);
+                            true
+                        }
+                    }
+                    _ => false,
+                };
+                if renamed {
+                    self.renamed.insert(id.clone());
                 }
                 line
             }
@@ -276,13 +300,16 @@ impl Making<'_> {
 }
 
 /// Puts `lines` in `into`, unless it holds just these already, in this order: then it's left as it is, so a menu on
-/// screen keeps its lines and only their words change.
-fn put(into: &impl Holder, lines: &[MenuItemKind]) {
-    if into
-        .items()
-        .iter()
-        .map(|l| l.id())
-        .eq(lines.iter().map(|l| l.id()))
+/// screen keeps its lines and only their words change. Windows keeps a menu as wide as the longest words it has
+/// shown, so there a line renamed is put in again, with its number, to fit the words it has now.
+fn put(into: &impl Holder, lines: &[MenuItemKind], renamed: &HashSet<MenuId>) {
+    let refit = cfg!(windows) && lines.iter().any(|l| renamed.contains(l.id()));
+    if !refit
+        && into
+            .items()
+            .iter()
+            .map(|l| l.id())
+            .eq(lines.iter().map(|l| l.id()))
     {
         return;
     }
@@ -508,6 +535,28 @@ mod tests {
         let actions = lines.fill(&menu, &kept(0), &apps, false);
         assert_eq!(numbers(menu.hpopupmenu() as _), before);
         assert_eq!(actions.len(), 5);
+    }
+
+    /// An update line whose words get shorter (waiting, then up to date) is put in again to fit them, as the same
+    /// lines with the same numbers: Windows kept the menu as wide as the longer words.
+    #[test]
+    fn a_followed_app_s_shorter_words_keep_its_lines() {
+        let (menu, mut lines) = (Menu::new(), Lines::default());
+        let mut apps = AppUpdates::default();
+        let mut app = crate::app_updates::check::tests::followed("a", "U1");
+        app.waiting = Some(sidelight_store::Waiting::default());
+        apps.apps.push(app);
+        let line = |menu: &Menu| {
+            menu.items()[2].as_submenu_unchecked().items()[1]
+                .as_submenu_unchecked()
+                .text()
+        };
+        lines.fill(&menu, &kept(0), &apps, false);
+        let (before, long) = (numbers(menu.hpopupmenu() as _), line(&menu));
+        apps.apps[0].waiting = None;
+        lines.fill(&menu, &kept(0), &apps, false);
+        assert_eq!(numbers(menu.hpopupmenu() as _), before);
+        assert!(line(&menu).len() < long.len());
     }
 
     /// The choice as Windows gives it once the menu closes (WM_COMMAND with the line's number), from a menu made
