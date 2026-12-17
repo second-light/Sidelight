@@ -480,10 +480,7 @@ mod tests {
             !english,
             "a line with no Arabic in it keeps reading from the left"
         );
-        assert!(
-            !laid_out(&line, &[]).0,
-            "the switch off: from the first letter, as before"
-        );
+        assert!(!off, "the switch off: from the first letter, as before");
     }
 
     /// A text box's cursor sits just after the letter before it, whichever way its part of the line reads (3rdparty
@@ -507,7 +504,8 @@ mod tests {
         let marked = one_line("iPhone بَ");
         let run = marked.buffer().layout_runs().next().unwrap();
         let letter = run.glyphs.iter().filter(|g| g.start >= 7);
-        let left = letter.map(|g| g.x).fold(f32::INFINITY, f32::min);
+        let drawn = letter.map(|g| g.x + g.x_offset * g.font_size);
+        let left = drawn.fold(f32::INFINITY, f32::min);
         let after = marked.grapheme_position(0, 8).unwrap().x;
         assert!(
             (after - left).abs() < 0.5,

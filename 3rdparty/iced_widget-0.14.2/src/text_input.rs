@@ -541,34 +541,40 @@ where
                     let left = start.min(end);
                     let right = end.max(start);
 
-                    let (_, left_offset) =
+                    let (left_position, left_offset) =
                         measure_cursor_and_scroll_offset(
                             state.value.raw(),
                             text_bounds,
                             left,
                         );
 
-                    let (_, right_offset) =
+                    let (right_position, right_offset) =
                         measure_cursor_and_scroll_offset(
                             state.value.raw(),
                             text_bounds,
                             right,
                         );
 
-                    // Where the text reads right to left, the places run leftwards: the selection spans all of
+                    // Where the text reads right to left, the places run leftwards: then the selection spans all of
                     // them, from the leftmost to the rightmost.
-                    let places = (left..=right).map(|index| {
-                        measure_cursor_and_scroll_offset(
-                            state.value.raw(),
-                            text_bounds,
-                            index,
-                        )
-                        .0
-                    });
-                    let (from, to) = places.fold(
-                        (f32::INFINITY, f32::NEG_INFINITY),
-                        |(from, to), x| (from.min(x), to.max(x)),
-                    );
+                    let (from, to) = if value.to_string().chars().any(|c| {
+                        matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+                    }) {
+                        (left..=right)
+                            .map(|index| {
+                                measure_cursor_and_scroll_offset(
+                                    state.value.raw(),
+                                    text_bounds,
+                                    index,
+                                )
+                                .0
+                            })
+                            .fold((f32::INFINITY, f32::NEG_INFINITY), |(from, to), x| {
+                                (from.min(x), to.max(x))
+                            })
+                    } else {
+                        (left_position, right_position)
+                    };
                     let width = to - from;
 
                     (

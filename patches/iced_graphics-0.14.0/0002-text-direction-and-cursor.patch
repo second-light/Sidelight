@@ -16,14 +16,16 @@ an English line, a name in an Arabic one) that order is reversed, so a
 text box's cursor moved the wrong way across it, and in a right-to-left
 line it stayed one letter behind. It now finds the grapheme before the
 cursor by its place in the text, takes all the glyphs of its cluster (a
-letter and its marks, whatever their order), and puts the cursor on the
-side where that grapheme's reading ends; a place past the end goes after
-the last grapheme. Left-to-right text gets the same positions as before.
+letter and its marks, whatever their order) where they are drawn, and
+puts the cursor on the side where that grapheme's reading ends; a place
+past the end goes after the last grapheme. Ordinary left-to-right text gets the same positions as
+before; a grapheme drawn as several glyphs (as in some Indic scripts) now
+puts the cursor after all of them.
 
 ---
  src/text.rs           | 15 +++++++++++--
- src/text/paragraph.rs | 60 +++++++++++++++++++++++++--------------------------
- 2 files changed, 43 insertions(+), 32 deletions(-)
+ src/text/paragraph.rs | 62 ++++++++++++++++++++++++++-------------------------
+ 2 files changed, 45 insertions(+), 32 deletions(-)
 
 diff --git a/src/text.rs b/src/text.rs
 index 9a48a9a..05f367b 100644
@@ -54,10 +56,10 @@ index 9a48a9a..05f367b 100644
          RwLock::new(FontSystem {
              raw: cosmic_text::FontSystem::new_with_fonts([
 diff --git a/src/text/paragraph.rs b/src/text/paragraph.rs
-index 99c592e..5637a3a 100644
+index 99c592e..f71f0e5 100644
 --- a/src/text/paragraph.rs
 +++ b/src/text/paragraph.rs
-@@ -353,39 +353,39 @@ impl core::text::Paragraph for Paragraph {
+@@ -353,39 +353,41 @@ impl core::text::Paragraph for Paragraph {
  
          let run = self.internal().buffer.layout_runs().nth(line)?;
  
@@ -103,16 +105,18 @@ index 99c592e..5637a3a 100644
 +                .or_else(|| graphemes().last())
 +                .map_or(first, |(i, _)| first + i),
 +        };
-+        // Every glyph of the grapheme's cluster (a letter and its marks), the widest giving its direction and height.
++        // Every glyph of the grapheme's cluster (a letter and its marks) where it is drawn, the widest giving its
++        // direction and height.
 +        let cluster = || {
 +            run.glyphs
 +                .iter()
 +                .filter(|glyph| (glyph.start..glyph.end).contains(&before))
 +        };
 +        let glyph = cluster().max_by(|a, b| a.w.total_cmp(&b.w))?;
-+        let left = cluster().map(|glyph| glyph.x).fold(f32::INFINITY, f32::min);
++        let drawn = |glyph: &cosmic_text::LayoutGlyph| glyph.x + glyph.x_offset * glyph.font_size;
++        let left = cluster().map(drawn).fold(f32::INFINITY, f32::min);
 +        let right = cluster()
-+            .map(|glyph| glyph.x + glyph.w)
++            .map(|glyph| drawn(glyph) + glyph.w)
 +            .fold(f32::NEG_INFINITY, f32::max);
 +        let count = |range: std::ops::Range<usize>| {
 +            run.text[range].graphemes(false).count() as f32

@@ -366,16 +366,18 @@ impl core::text::Paragraph for Paragraph {
                 .or_else(|| graphemes().last())
                 .map_or(first, |(i, _)| first + i),
         };
-        // Every glyph of the grapheme's cluster (a letter and its marks), the widest giving its direction and height.
+        // Every glyph of the grapheme's cluster (a letter and its marks) where it is drawn, the widest giving its
+        // direction and height.
         let cluster = || {
             run.glyphs
                 .iter()
                 .filter(|glyph| (glyph.start..glyph.end).contains(&before))
         };
         let glyph = cluster().max_by(|a, b| a.w.total_cmp(&b.w))?;
-        let left = cluster().map(|glyph| glyph.x).fold(f32::INFINITY, f32::min);
+        let drawn = |glyph: &cosmic_text::LayoutGlyph| glyph.x + glyph.x_offset * glyph.font_size;
+        let left = cluster().map(drawn).fold(f32::INFINITY, f32::min);
         let right = cluster()
-            .map(|glyph| glyph.x + glyph.w)
+            .map(|glyph| drawn(glyph) + glyph.w)
             .fold(f32::NEG_INFINITY, f32::max);
         let count = |range: std::ops::Range<usize>| {
             run.text[range].graphemes(false).count() as f32
