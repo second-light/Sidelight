@@ -148,7 +148,12 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                     "next" => Message::TestSignIn(Some(login_window::Message::Next)),
                     _ => continue,
                 };
-                log::info!("Test command: {}", line.trim());
+                let shown = if word == "password" {
+                    word
+                } else {
+                    line.trim()
+                };
+                log::info!("Test command: {shown}");
                 if tx.unbounded_send(message).is_err() {
                     return;
                 }

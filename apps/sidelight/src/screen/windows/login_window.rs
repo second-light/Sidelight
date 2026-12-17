@@ -134,7 +134,9 @@ impl LoginWindow {
             }
             Message::Anisette(data) => {
                 self.fetching = false;
-                self.ready = (!std::mem::take(&mut self.forgotten)).then_some(data);
+                // A failure counts only for a Next waiting on it: a blip while typing mustn't change the route.
+                let kept = data.is_ok() || self.waiting;
+                self.ready = (!std::mem::take(&mut self.forgotten) && kept).then_some(data);
                 // Next came while it was out.
                 if self.waiting && self.answer.is_none() {
                     return self.start();
@@ -222,11 +224,7 @@ impl LoginWindow {
     fn start(&mut self) -> Task<Message> {
         let (answer, answers) = mpsc::channel();
         self.answer = Some(answer);
-        let recent = self.asked_ahead.is_some_and(|at| at.elapsed() < AHEAD);
-        let ready = self
-            .ready
-            .take()
-            .filter(|r| r.as_ref().map_or(recent, fresh));
+        let ready = self.ready.take().filter(|r| r.as_ref().map_or(true, fresh));
         let email = self.email.trim().to_string();
         Task::stream(sign_in(email, self.password.clone(), answers, ready))
     }
