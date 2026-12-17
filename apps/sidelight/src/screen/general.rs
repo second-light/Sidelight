@@ -166,20 +166,6 @@ impl GeneralScreen {
 
 /// The quiet button under the drop area's words: Paste a GitHub link.
 fn paste_link(look: Look) -> Element<'static, Message> {
-    button(
-        row![
-            symbol(Symbol::Link, 13.0, look.text),
-            text(t!("github_paste_link"))
-                .size(12.5)
-                .font(appearance::INTER_MEDIUM)
-                .line_height(appearance::LINE),
-        ]
-        .spacing(6)
-        .align_y(Center),
-    )
-    .height(appearance::SMALL_H)
-    .padding([0.0, 13.0])
-    .style(move |_, status| style::small(look, status))
-    .on_press(Message::PasteLink)
-    .into()
+    let label = t!("github_paste_link").to_string();
+    super::parts::small(look, label, Some(Symbol::Link), Some(Message::PasteLink))
 }
