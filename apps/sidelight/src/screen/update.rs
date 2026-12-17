@@ -41,9 +41,11 @@ pub(crate) enum Stage {
 #[derive(Debug, Clone)]
 pub(crate) struct UpdateBox {
     pub version: String,
-    /// The release's short summary in this language, one entry a point; empty when it has none.
+    /// The summary's points in this language.
     pub summary: Vec<String>,
     pub stage: Stage,
+    /// Measured when first drawn: fonts load with a window.
+    shown: std::cell::OnceCell<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -57,12 +59,31 @@ pub enum Message {
 }
 
 impl UpdateBox {
+    pub fn new(version: String, summary: Vec<String>, stage: Stage) -> Self {
+        let shown = Default::default();
+        UpdateBox {
+            version,
+            summary,
+            stage,
+            shown,
+        }
+    }
+
+    fn points_shown(&self) -> &[String] {
+        self.shown
+            .get_or_init(|| self.summary.iter().map(|point| shown(point)).collect())
+    }
+
     /// The offered box's title and words: the summary's lines in place of the question's one.
     fn body_height(&self) -> f32 {
         if self.summary.is_empty() {
             return BODY_H;
         }
-        let lines: usize = self.summary.iter().map(|point| point.lines().count()).sum();
+        let lines: usize = self
+            .points_shown()
+            .iter()
+            .map(|point| point.lines().count())
+            .sum();
         BODY_H + (lines as f32 - 1.0) * LINE_H + (self.summary.len() as f32 - 1.0) * 4.0
     }
 
@@ -79,7 +100,7 @@ impl UpdateBox {
                             notes_link(look, t!("update_whats_new").into())
                         ],
                         false => column![
-                            points(look, &self.summary),
+                            points(look, self.points_shown()),
                             notes_link(look, t!("update_release_notes").into())
                         ],
                     }
@@ -216,10 +237,9 @@ fn in_use_for(locale: &str) -> String {
         .map_or("en".into(), |code| code.to_string())
 }
 
-/// The summary's points in the language of the app's words, each as the box shows it.
+/// The summary's points in the language of the app's words.
 pub(crate) fn summary_in_use(summary: &sidelight_utils::self_update::Summary) -> Vec<String> {
-    let points = summary.points(&in_use_for(&rust_i18n::locale()));
-    points.iter().map(|point| shown(point)).collect()
+    summary.points(&in_use_for(&rust_i18n::locale())).to_vec()
 }
 
 /// The summary: a dot before each point.
@@ -318,11 +338,7 @@ pub(crate) fn preview() -> Option<UpdateBox> {
             "Sidelight now runs on Linux".into(),
         ],
     };
-    Some(UpdateBox {
-        version: "1.1.0".into(),
-        summary: summary.iter().map(|point: &String| shown(point)).collect(),
-        stage,
-    })
+    Some(UpdateBox::new("1.1.0".into(), summary, stage))
 }
 
 #[cfg(test)]
@@ -468,15 +484,17 @@ mod tests {
         assert_eq!(shown(short), wrapped(short));
     }
 
-    /// The box is given its points already as it shows them, so a redraw measures nothing.
+    /// Points are measured when drawn: fonts load with a window, maybe after the check (started in the tray).
     #[test]
-    fn the_box_gets_its_points_as_shown() {
+    fn the_box_measures_its_points_when_drawn() {
         use sidelight_utils::self_update::Summary;
         load_inter();
         let long = "Sign apps with your own developer certificate, keep them renewed in the background and refresh them \
                     from anywhere at all";
         let summary = Summary::read(&format!("<!-- update-summary\nen:\n- {long}\n-->"));
-        assert_eq!(summary_in_use(&summary), [shown(long)]);
+        assert_eq!(summary_in_use(&summary), [long]);
+        let update = UpdateBox::new("1.1.0".into(), summary_in_use(&summary), Stage::Offered);
+        assert_eq!(update.points_shown(), [shown(long)]);
     }
 
     /// The summary comes in the language of the box's own words.
