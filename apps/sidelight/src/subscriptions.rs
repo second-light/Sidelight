@@ -9,6 +9,8 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use iced::{Subscription, window};
 use idevice::usbmuxd::UsbmuxdAddr;
 use sidelight_utils::{Device, DeviceEvent, apple_tv};
+#[cfg(target_os = "windows")]
+use tray_icon::MouseButtonState;
 use tray_icon::menu::MenuEvent;
 use tray_icon::{MouseButton, TrayIconEvent};
 
@@ -149,21 +151,21 @@ pub(crate) fn apple_tvs() -> Subscription<Message> {
     })
 }
 
-/// The tray's menu and a double click on its icon, looked for every 32 ms; that look also gives Linux's tray its
-/// turn and checks whether Sidelight was opened again on the Mac.
+/// The tray's menu and the clicks that open the window from its icon, looked for every 32 ms; that look also gives
+/// Linux's tray its turn and checks whether Sidelight was opened again on the Mac.
 pub(crate) fn tray() -> Subscription<Message> {
     Subscription::run(|| {
         fed_by(|send| {
+            let mut clicks = IconClicks::default();
             loop {
                 if let Ok(chosen) = MenuEvent::receiver().try_recv() {
                     let _ = send.unbounded_send(Message::TrayMenu(chosen.id));
                 }
-                if let Ok(TrayIconEvent::DoubleClick {
-                    button: MouseButton::Left,
-                    ..
-                }) = TrayIconEvent::receiver().try_recv()
-                {
-                    let _ = send.unbounded_send(Message::TrayIcon);
+                // All of them: the pointer moving over the icon sends many, which mustn't hold a click back.
+                while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+                    if clicks.opens_window(&event) {
+                        let _ = send.unbounded_send(Message::TrayIcon);
+                    }
                 }
                 #[cfg(target_os = "linux")]
                 let _ = send.unbounded_send(Message::GtkTick);
@@ -173,6 +175,47 @@ pub(crate) fn tray() -> Subscription<Message> {
             }
         })
     })
+}
+
+/// Which clicks on the tray's icon open the window. On Windows a left click does (its menu comes up only on a right
+/// click, `tray::Tray::new`), as soon as the button comes up; a double click opens it once, so the second click's
+/// coming up is left alone. Elsewhere a left double click does (a click on the Mac's icon brings up the menu).
+#[derive(Default)]
+struct IconClicks {
+    #[cfg(target_os = "windows")]
+    after_double: bool,
+}
+
+impl IconClicks {
+    #[cfg(target_os = "windows")]
+    fn opens_window(&mut self, event: &TrayIconEvent) -> bool {
+        match event {
+            TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } => {
+                self.after_double = true;
+                false
+            }
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } => !std::mem::take(&mut self.after_double),
+            _ => false,
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn opens_window(&mut self, event: &TrayIconEvent) -> bool {
+        matches!(
+            event,
+            TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            }
+        )
+    }
 }
 
 /// The tray's menu made again every 30 s, so the time each app has left stays right.
@@ -285,4 +328,84 @@ pub(crate) fn install_progress(progress: Progress) -> Subscription<(String, i32)
         });
         received
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tray_icon::dpi::PhysicalPosition;
+    use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconEvent, TrayIconId};
+
+    use super::IconClicks;
+
+    fn click(button: MouseButton, button_state: MouseButtonState) -> TrayIconEvent {
+        TrayIconEvent::Click {
+            id: TrayIconId::new("tray"),
+            position: PhysicalPosition::new(0.0, 0.0),
+            rect: Rect::default(),
+            button,
+            button_state,
+        }
+    }
+
+    fn double(button: MouseButton) -> TrayIconEvent {
+        TrayIconEvent::DoubleClick {
+            id: TrayIconId::new("tray"),
+            position: PhysicalPosition::new(0.0, 0.0),
+            rect: Rect::default(),
+            button,
+        }
+    }
+
+    /// How many times the window is opened by the events Windows sends for these clicks, in order.
+    fn opened(events: &[TrayIconEvent]) -> usize {
+        let mut clicks = IconClicks::default();
+        events.iter().filter(|e| clicks.opens_window(e)).count()
+    }
+
+    fn left_click() -> Vec<TrayIconEvent> {
+        vec![
+            click(MouseButton::Left, MouseButtonState::Down),
+            click(MouseButton::Left, MouseButtonState::Up),
+        ]
+    }
+
+    /// Windows sends a double click as: down, up, double click, up.
+    fn left_double_click() -> Vec<TrayIconEvent> {
+        vec![
+            click(MouseButton::Left, MouseButtonState::Down),
+            click(MouseButton::Left, MouseButtonState::Up),
+            double(MouseButton::Left),
+            click(MouseButton::Left, MouseButtonState::Up),
+        ]
+    }
+
+    fn right_click() -> Vec<TrayIconEvent> {
+        vec![
+            click(MouseButton::Right, MouseButtonState::Down),
+            click(MouseButton::Right, MouseButtonState::Up),
+        ]
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_left_click_opens_the_window_once_and_a_right_click_never() {
+        assert_eq!(opened(&left_click()), 1);
+        assert_eq!(opened(&left_double_click()), 1);
+        assert_eq!(opened(&right_click()), 0);
+        let mut after = left_double_click();
+        after.extend(left_click());
+        assert_eq!(
+            opened(&after),
+            2,
+            "a click after a double click still opens it"
+        );
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn only_a_left_double_click_opens_the_window() {
+        assert_eq!(opened(&left_click()), 0);
+        assert_eq!(opened(&left_double_click()), 1);
+        assert_eq!(opened(&right_click()), 0);
+    }
 }

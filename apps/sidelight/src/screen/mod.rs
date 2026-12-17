@@ -714,10 +714,17 @@ impl Sidelight {
             Message::ShowWindow => {
                 crate::macos_app::show_in_dock(true);
                 match self.main_window {
+                    // Windows doesn't bring a minimised window forward: it's restored first.
+                    #[cfg(target_os = "windows")]
+                    Some(id) => window::minimize(id, false).chain(window::gain_focus(id)),
+                    #[cfg(not(target_os = "windows"))]
                     Some(id) => window::gain_focus(id),
                     None => {
                         let (id, opened) = window::open(defaults::main_window());
                         self.main_window = Some(id);
+                        // Windows can open it behind the window in front: brought forward once open, as above.
+                        #[cfg(target_os = "windows")]
+                        let opened = opened.then(|id| window::gain_focus(id).chain(Task::done(id)));
                         Self::scale_of(id, opened)
                     }
                 }
