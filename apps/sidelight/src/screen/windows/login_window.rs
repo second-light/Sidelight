@@ -78,9 +78,10 @@ pub struct LoginWindow {
     /// To the sign-in under way, for the code step's answers.
     answer: Option<mpsc::Sender<Answer>>,
     height: f32,
-    /// Anisette data fetched ahead, and when it was last asked for.
+    /// Anisette data fetched ahead (`fetch_ahead`).
     ready: Option<AnisetteData>,
     asked_ahead: Option<Instant>,
+    fetching: bool,
 }
 
 impl LoginWindow {
@@ -103,6 +104,7 @@ impl LoginWindow {
             height: HEIGHT,
             ready: None,
             asked_ahead: None,
+            fetching: false,
         };
         (window, opened.discard().chain(operation::focus(EMAIL)))
     }
@@ -126,7 +128,14 @@ impl LoginWindow {
                 self.password = password;
                 return self.fetch_ahead();
             }
-            Message::Anisette(data) => self.ready = data,
+            Message::Anisette(data) => {
+                self.fetching = false;
+                self.ready = data;
+                // Next came while it was out.
+                if self.waiting && self.answer.is_none() {
+                    return self.start();
+                }
+            }
             Message::Next => return self.next(),
             Message::Cancel => return self.close(),
             Message::AskCode { sms, phones, error } => {
@@ -167,6 +176,8 @@ impl LoginWindow {
                 self.password.clear();
                 self.error = Some(error);
                 self.answer = None;
+                // It may have reset the identity.
+                self.ready = None;
             }
             // Taller only while the words need it: the body, the two gaps, the buttons and the padding.
             Message::BodySized(body) => {
@@ -196,21 +207,36 @@ impl LoginWindow {
         self.waiting = true;
         self.asked = None;
         self.error = None;
+        // Never two fetches at once: both could make an identity.
+        if self.fetching {
+            return Task::none();
+        }
+        self.start()
+    }
+
+    fn start(&mut self) -> Task<Message> {
         let (answer, answers) = mpsc::channel();
         self.answer = Some(answer);
         let ready = self.ready.take().filter(fresh);
+        let email = self.email.trim().to_string();
         Task::stream(sign_in(email, self.password.clone(), answers, ready))
     }
 
-    /// Fetches the anisette data while the details are typed, so Next goes straight to Apple; again once it is old.
-    /// Never in the board pictures, which have no server.
+    /// Settings reset the anisette data.
+    pub fn forget_ahead(&mut self) {
+        self.ready = None;
+        self.asked_ahead = None;
+    }
+
+    /// While the details are typed, so Next goes straight to Apple: the active route only, not in tests or pictures.
     fn fetch_ahead(&mut self) -> Task<Message> {
         let recent = self.asked_ahead.is_some_and(|at| at.elapsed() < AHEAD);
-        if recent || crate::screen::preview::board().is_some() {
+        if recent || self.fetching || cfg!(test) || crate::screen::preview::board().is_some() {
             return Task::none();
         }
         self.asked_ahead = Some(Instant::now());
-        let fetch = || async { AnisetteData::first_answering(&anisette(), None).await.ok() };
+        self.fetching = true;
+        let fetch = || async { AnisetteData::new(anisette()).await.ok() };
         task(Threads::One, fetch, Message::Anisette)
     }
 
@@ -475,7 +501,6 @@ fn fresh(data: &AnisetteData) -> bool {
 mod tests {
     use super::{LoginWindow, Message};
 
-    /// Next while signing in starts nothing and keeps the password in its box.
     #[test]
     fn next_while_signing_in_does_nothing() {
         let (mut window, _) = LoginWindow::new();
@@ -484,6 +509,15 @@ mod tests {
         let _ = window.update(Message::Next);
         assert!(window.answer.is_none());
         assert_eq!(window.password, "made-up");
+    }
+
+    #[test]
+    fn next_waits_for_the_early_fetch() {
+        let (mut window, _) = LoginWindow::new();
+        (window.email, window.password) = ("name@example.com".into(), "made-up".into());
+        window.fetching = true;
+        let _ = window.update(Message::Next);
+        assert!(window.waiting && window.answer.is_none());
     }
 
     /// Apple's answer clears the password.
