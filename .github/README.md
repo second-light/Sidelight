@@ -68,7 +68,16 @@ app's page, and Sidelight installs the newest version. After that it keeps an ey
 on by itself, with your data kept. iPhones and iPads update while they're plugged in to charge, so an app you're using
 doesn't get closed on you, and the **App Updates** menu in the menu bar or tray lets you check right away or stop.
 Every download is checked against GitHub's own checksum, and it never puts an older version or a different app over
-yours. → [How it works](../docs/github-updates.md)
+yours.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/github-dark.png">
+  <img src="images/github-light.png" width="860" alt="Installing from a GitHub page: picking the app's file, then the install page with Updates from GitHub switched on">
+</picture>
+</div>
+
+→ [How it works](../docs/github-updates.md)
 
 ### Updates in seconds
 
@@ -213,7 +222,16 @@ asleep. The TV and the computer need to be on the same Wi-Fi. → [How it works]
 Got your own signing certificate (a `.p12` and its profile), from a paid developer account or a seller? Add it in
 Settings and Sidelight installs with it on your Apple devices, Macs included, with no Apple ID and nothing to renew
 until it runs out, usually a year. It picks the right profile for each device, and if one's missing it tells you
-which, with the device's ID ready to copy. → [How it works](../docs/own-certificate.md)
+which, with the device's ID ready to copy.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/certificate-dark.png">
+  <img src="images/certificate-light.png" width="860" alt="A certificate and its two profiles in Settings, then the install page signing with it">
+</picture>
+</div>
+
+→ [How it works](../docs/own-certificate.md)
 
 ## Make it yours
 
