@@ -77,19 +77,19 @@ SIDELIGHT_TEST_SWITCHES=1 cargo test -p sidelight -p sidelight_utils -p sideligh
 ```
 The Go tests use the same build tags as the helper (the ones that leave out unused parts of Tailscale), so they need
 only the modules the helper is built from.
-Some tests are marked `#[ignore]`, for example those that need the Mac's power assertion, the real helper, or a
-download from Apple on Windows. Run one with `cargo test -p <package> <test name> -- --ignored` on a machine that has
-what it needs.
+A few tests are marked `#[ignore]` because they need something special, like the Mac's power assertion, the real
+helper, or a download from Apple on Windows. Run one with `cargo test -p <package> <test name> -- --ignored` on a
+machine that has what it needs.
 
 Builds made with the environment variable `SIDELIGHT_TEST_SWITCHES` set at compile time accept extra test switches at
 run time (for example `SIDELIGHT_TEST_COMMANDS`, `SIDELIGHT_TAILNET_HELPER`, `SIDELIGHT_TEST_REFUSE_PROFILE`). Release
 builds ignore them completely. The tests need such a build: `sidelight_core`'s `apple_requests` sends Apple's traffic to
 a local mock server (`SIDELIGHT_TEST_APPLE`), and refuses to run in a build without the switches.
 
-## The summary in the update box
+## Writing the update summary
 
-When Sidelight offers a newer version, the box lists what it brings in up to three short points, read from a block at
-the end of that release's notes. GitHub doesn't show the block, as it's an HTML comment:
+The update box shows a few short points about the new version. They come from a block at the end of the release notes,
+written as an HTML comment so GitHub doesn't show it:
 
 ```
 <!-- update-summary
@@ -102,15 +102,15 @@ de:
 -->
 ```
 
-Each language goes under the name of its file in `locales/` (`zh_cn`, `ua`). A language with no points gets the
-English ones, and a release with no block shows the box without points. Sidelight reads the notes each time it checks,
-so the block can still be corrected after the release is published.
+Put each language under its file name from `locales/` (`zh_cn`, `ua` and so on), with up to three points each. A
+language that's missing gets the English points, and with no block at all the box just shows its usual message.
+Sidelight reads the notes every time it checks, so you can still fix the block after a release is out.
 
-Before publishing, save the notes to a file and check the block:
+To check the block before publishing, save the notes to a file and run:
 
 ```
 SIDELIGHT_TEST_SWITCHES=1 SIDELIGHT_RELEASE_NOTES="$PWD/notes.md" cargo test -p sidelight release_summary -- --ignored
 ```
 
-It fails, and says why, if a language is missing or has more than three points, or a point is too long or too wide
-for the box (one line in English, two in the other languages).
+It fails and tells you why if a language is missing, has more than three points, or has a point that won't fit in the
+box (English has to fit on one line, other languages on two).

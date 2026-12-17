@@ -11,8 +11,8 @@ Newest first. Most entries link to the document that explains how the change wor
   open it. ([install-from-your-phone.md](docs/install-from-your-phone.md))
 - **Show me how** in Settings, under Refresh from anywhere and under Install from your phone, opens the set-up
   steps in a few short lines, with a button to the full guide on GitHub.
-- **What's new, in the update box.** When Sidelight offers a newer version, the box now says what it brings in a few
-  short points, in the language Sidelight is in, with a link to the full release notes.
+- **See what's new before you update.** When a new version is out, the update box now lists what's in it in a few
+  short points, in your language, with a link to the full release notes.
 
 ### Changed
 - **Auto Refresh on the install page** now starts on for an update of an app already on that device's Auto Refresh
