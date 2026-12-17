@@ -1,6 +1,7 @@
 //! Apps that update from GitHub: their folders and downloads.
 
 pub(crate) mod check;
+pub(crate) mod fetch;
 pub(crate) mod follow;
 
 use std::path::{Path, PathBuf};
@@ -108,7 +109,12 @@ pub(crate) fn list_path() -> PathBuf {
 
 /// Removes an opened download no followed app waits for.
 pub(crate) fn let_go(file: &Path) {
-    let list = sidelight_store::AppUpdates::load(&list_path());
+    let_go_in(&list_path(), file);
+}
+
+/// `let_go`, with the followed list at `list`.
+pub(crate) fn let_go_in(list: &Path, file: &Path) {
+    let list = sidelight_store::AppUpdates::load(list);
     let mut waited = list.apps.iter().filter_map(|a| a.waiting.as_ref());
     if !waited.any(|w| w.file == file) {
         let _ = std::fs::remove_file(file);
