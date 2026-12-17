@@ -3,7 +3,8 @@
 //! `SIDELIGHT_PREVIEW_MODE` = `dark` or `light`, `SIDELIGHT_PREVIEW_LONG` = 1 for 40-character names,
 //! `_THREE` = 1 for screen 13's 3-app limit, `_PHONES` = how many trusted phones screen 19 has, `_TRUST` the Trust
 //! line. Also `_WIFI` (Settings' Wi-Fi row), `_MENU` (screen 14's open menu), `_SAID` (18 and 19's longest messages, or
-//! `locked`), `_BLOCKED` (13 failed by Apple's block), `_LOST` (13's cable pulled), `_TV` (an Apple TV listed) and `_PAIRING` (its pairing box).
+//! `locked`), `_BLOCKED` (13 failed by Apple's block), `_LOST` (13's cable pulled), `_TV` (an Apple TV listed) and
+//! `_PAIRING` (its pairing box).
 //! `_CERT`: your own certificate, made up: `empty`, `box`, `one` on 14; `menu`, `chosen`, `missing` on 7 (with `_TV`),
 //! and the other refusals there: `notv`, `otherapps`, `revoked`.
 use iced::Task;
