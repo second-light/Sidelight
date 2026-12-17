@@ -343,7 +343,10 @@ enum Screen {
 impl Sidelight {
     pub fn new() -> (Self, Task<Message>) {
         let store = saved_settings();
-        let tray = store.show_icon().then(|| Tray::new(&store, false));
+        let followed = sidelight_store::AppUpdates::load(&crate::app_updates::list_path());
+        let tray = store
+            .show_icon()
+            .then(|| Tray::new(&store, &followed, false));
         let locale = store.locale().map(str::to_string);
         if locale.is_some() {
             crate::language::use_words(locale.as_deref());
@@ -732,19 +735,32 @@ impl Sidelight {
                 let Some(action) = action.cloned() else {
                     return Task::none();
                 };
-                Task::done(match action {
-                    TrayAction::Show => Message::ShowWindow,
-                    TrayAction::Update => Message::Update(update::Message::Show),
-                    TrayAction::Quit => Message::Quit,
-                    TrayAction::RefreshApp { udid, app_path } => Message::RefreshNow {
+                let to = |message| Task::done(message);
+                match action {
+                    TrayAction::Show => to(Message::ShowWindow),
+                    TrayAction::Update => to(Message::Update(update::Message::Show)),
+                    TrayAction::Quit => to(Message::Quit),
+                    TrayAction::RefreshApp { udid, app_path } => to(Message::RefreshNow {
                         udid,
                         app: app_path,
-                    },
-                    TrayAction::ForgetApp { udid, app_path } => Message::Forget {
+                    }),
+                    TrayAction::ForgetApp { udid, app_path } => to(Message::Forget {
                         udid,
                         app: app_path,
-                    },
-                })
+                    }),
+                    TrayAction::CheckNow { id } => {
+                        crate::app_updates::check_now([id]);
+                        Task::none()
+                    }
+                    TrayAction::OpenPage { page } => {
+                        let _ = open::that(format!("https://github.com/{page}"));
+                        Task::none()
+                    }
+                    TrayAction::StopUpdating { id } => {
+                        crate::app_updates::stop_updating(&id);
+                        to(Message::UpdateTray)
+                    }
+                }
             }
             #[cfg(target_os = "linux")]
             Message::GtkTick => {

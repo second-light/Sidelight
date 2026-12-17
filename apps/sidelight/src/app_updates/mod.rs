@@ -276,6 +276,58 @@ mod tests {
         assert!(!root.join("a").exists() && !file.exists());
     }
 
+    /// An Auto Refresh list (in `accounts.json`) and a followed list, both with the same app on "U1".
+    fn both_lists(name: &str) -> (PathBuf, PathBuf, sidelight_store::AccountStore) {
+        let dir = scratch(name);
+        let list = dir.join("app_updates.json");
+        AppUpdates::change(&list, |l| l.apps = vec![followed("a", "U1")]).unwrap();
+        let mut store =
+            sidelight_store::AccountStore::load_sync(&Some(dir.join("accounts.json"))).unwrap();
+        let kept = sidelight_store::RefreshApp {
+            path: dir.join("kept"),
+            name: Some("Tiny".into()),
+            bundle_id: Some("com.example.tiny".into()),
+            scheduled_refresh: chrono::Utc::now(),
+            resign_owed: false,
+            original_bundle_id: None,
+        };
+        let phone = sidelight_store::RefreshDevice {
+            udid: "U1".into(),
+            name: "iPhone".into(),
+            account: "someone".into(),
+            apps: vec![kept],
+            is_mac: false,
+            remote: Default::default(),
+            apple_tv: false,
+        };
+        store.add_or_update_refresh_device_sync(phone).unwrap();
+        (dir, list, store)
+    }
+
+    #[test]
+    fn stop_updating_leaves_auto_refresh() {
+        let (dir, list, _) = both_lists("stop-leaves-refresh");
+        stop_in(&list, &dir.join("app_updates"), "a");
+        let store =
+            sidelight_store::AccountStore::load_sync(&Some(dir.join("accounts.json"))).unwrap();
+        assert_eq!(
+            store.get_refresh_device("U1").map(|p| p.apps.len()),
+            Some(1)
+        );
+        assert!(AppUpdates::load(&list).apps.is_empty());
+    }
+
+    #[test]
+    fn forget_leaves_updates() {
+        let (_, list, mut store) = both_lists("forget-leaves-updates");
+        let before = std::fs::read(&list).unwrap();
+        assert_eq!(
+            crate::refresh::take_off(&mut store, "U1", |_| true).len(),
+            1
+        );
+        assert_eq!(std::fs::read(&list).unwrap(), before);
+    }
+
     #[test]
     fn line_before_any_look_comes_from_the_saved_entry() {
         let mut app = followed("never-looked", "U1");
