@@ -6,9 +6,9 @@ use unicode_bidi::{bidi_class, BidiClass, BidiInfo, ParagraphInfo};
 static RIGHT_TO_LEFT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// For an app shown in a right-to-left language: a line holding any right-to-left letter then reads right to left,
-/// even when it starts with a left-to-right word or name.
-pub fn set_right_to_left(on: bool) {
-    RIGHT_TO_LEFT.store(on, core::sync::atomic::Ordering::Relaxed);
+/// even when it starts with a left-to-right word or name. Returns what it was before.
+pub fn set_right_to_left(on: bool) -> bool {
+    RIGHT_TO_LEFT.swap(on, core::sync::atomic::Ordering::Relaxed)
 }
 
 /// The paragraph level `line` takes: right to left as above, otherwise from its first strong letter.

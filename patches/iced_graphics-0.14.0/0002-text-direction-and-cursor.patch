@@ -1,0 +1,105 @@
+Subject: [PATCH] Shape again when the text direction changes; the cursor in right-to-left text
+
+Two changes that go with cosmic-text's 0002 (lines holding right-to-left
+letters read right to left in a right-to-left app):
+
+FontSystem::set_right_to_left sets cosmic-text's switch and, when it
+changes, counts as a new version, as loading a font does, so every
+paragraph is shaped again: after the app's language changes, a line the
+same in both (a device's name mixing Latin and Arabic) is not left in its
+old direction.
+
+grapheme_position counted graphemes along a line's glyphs in drawing
+order, which is reversed where the text reads right to left, so a text
+box's cursor moved the wrong way across Arabic letters (whatever the
+paragraph's direction). It now finds the glyph holding the grapheme
+before the cursor by its place in the text, and puts the cursor on the
+side where that grapheme's reading ends. Left-to-right text gets the
+same positions as before.
+
+---
+ src/text.rs           |  8 ++++++++
+ src/text/paragraph.rs | 47 +++++++++++++++++++++--------------------------
+ 2 files changed, 29 insertions(+), 26 deletions(-)
+
+diff --git a/src/text.rs b/src/text.rs
+index 9a48a9a..b4d37e3 100644
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -163,6 +163,14 @@ impl FontSystem {
+         self.version = Version(self.version.0 + 1);
+     }
+ 
++    /// Lays out lines holding right-to-left letters right to left (cosmic-text's `set_right_to_left`), and
++    /// counts as a new version when that changes, so every paragraph is shaped again.
++    pub fn set_right_to_left(&mut self, on: bool) {
++        if cosmic_text::set_right_to_left(on) != on {
++            self.version = Version(self.version.0 + 1);
++        }
++    }
++
+     /// Returns the current [`Version`] of the [`FontSystem`].
+     ///
+     /// Loading a font will increase the version of a [`FontSystem`].
+diff --git a/src/text/paragraph.rs b/src/text/paragraph.rs
+index 99c592e..798f4f2 100644
+--- a/src/text/paragraph.rs
++++ b/src/text/paragraph.rs
+@@ -353,36 +353,31 @@ impl core::text::Paragraph for Paragraph {
+ 
+         let run = self.internal().buffer.layout_runs().nth(line)?;
+ 
+-        // index represents a grapheme, not a glyph
+-        // Let's find the first glyph for the given grapheme cluster
+-        let mut last_start = None;
+-        let mut last_grapheme_count = 0;
+-        let mut graphemes_seen = 0;
+-
++        // index counts graphemes in reading order, glyphs are in drawing order (reversed where the text reads right
++        // to left): the cursor goes just after the grapheme before it, on the side that grapheme's reading ends.
++        let first = run.glyphs.iter().map(|glyph| glyph.start).min()?;
++        let end = run.glyphs.iter().map(|glyph| glyph.end).max()?;
++        let graphemes = || run.text[first..end].grapheme_indices(false);
++        let at = graphemes().nth(index).map_or(end, |(i, _)| first + i);
++        let before = match index {
++            0 => first,
++            _ => graphemes().nth(index - 1).map_or(first, |(i, _)| first + i),
++        };
+         let glyph = run
+             .glyphs
+             .iter()
+-            .find(|glyph| {
+-                if Some(glyph.start) != last_start {
+-                    last_grapheme_count = run.text[glyph.start..glyph.end]
+-                        .graphemes(false)
+-                        .count();
+-                    last_start = Some(glyph.start);
+-                    graphemes_seen += last_grapheme_count;
+-                }
+-
+-                graphemes_seen >= index
+-            })
+-            .or_else(|| run.glyphs.last())?;
+-
+-        let advance = if index == 0 {
+-            0.0
+-        } else {
+-            glyph.w
+-                * (1.0
+-                    - graphemes_seen.saturating_sub(index) as f32
+-                        / last_grapheme_count.max(1) as f32)
++            .find(|glyph| (glyph.start..glyph.end).contains(&before))?;
++        let count = |range: std::ops::Range<usize>| {
++            run.text[range].graphemes(false).count() as f32
+         };
++        let done = count(glyph.start..at.min(glyph.end))
++            / count(glyph.start..glyph.end).max(1.0);
++        let advance = glyph.w
++            * if glyph.level.is_rtl() {
++                1.0 - done
++            } else {
++                done
++            };
+ 
+         Some(Point::new(
+             glyph.x + glyph.x_offset * glyph.font_size + advance,

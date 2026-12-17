@@ -163,6 +163,14 @@ impl FontSystem {
         self.version = Version(self.version.0 + 1);
     }
 
+    /// Lays out lines holding right-to-left letters right to left (cosmic-text's `set_right_to_left`), and
+    /// counts as a new version when that changes, so every paragraph is shaped again.
+    pub fn set_right_to_left(&mut self, on: bool) {
+        if cosmic_text::set_right_to_left(on) != on {
+            self.version = Version(self.version.0 + 1);
+        }
+    }
+
     /// Returns the current [`Version`] of the [`FontSystem`].
     ///
     /// Loading a font will increase the version of a [`FontSystem`].

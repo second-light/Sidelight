@@ -824,7 +824,10 @@ mod tests {
 
     #[test]
     fn every_language_says_when_the_certificate_runs_out() {
-        let ends = Utc.with_ymd_and_hms(2027, 6, 28, 12, 0, 0).unwrap();
+        let ends = Local
+            .with_ymd_and_hms(2027, 6, 28, 12, 0, 0)
+            .unwrap()
+            .to_utc();
         for lang in rust_i18n::available_locales!() {
             let date = date_with_year(ends, &lang);
             let asked = crate::certificate_reset::message_in(ends.into(), &lang);
@@ -1167,7 +1170,10 @@ mod tests {
 
     #[test]
     fn dates_in_each_language() {
-        let at = Utc.with_ymd_and_hms(2026, 12, 15, 12, 0, 0).unwrap();
+        let at = Local
+            .with_ymd_and_hms(2026, 12, 15, 12, 0, 0)
+            .unwrap()
+            .to_utc();
         assert_eq!(in_words(at, true, "en"), "Tuesday 15 December");
         assert_eq!(in_words(at, false, "en-GB"), "15 December");
         assert_eq!(in_words(at, true, "de"), "Dienstag, 15. Dezember");

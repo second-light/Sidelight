@@ -13,7 +13,10 @@ pub fn use_words(chosen: Option<&str>) {
         code.as_deref().unwrap_or("none")
     );
     rust_i18n::set_locale(&file);
-    iced::advanced::graphics::text::cosmic_text::set_right_to_left(right_to_left());
+    iced::advanced::graphics::text::font_system()
+        .write()
+        .expect("Write font system")
+        .set_right_to_left(right_to_left());
 }
 
 /// Whether the app's words read from the right (Arabic).

@@ -3,8 +3,9 @@ Subject: [PATCH] Lines holding right-to-left letters read right to left in a rig
 A line's direction came from its first strong letter, so in an app shown
 in Arabic a line starting with an English name ("Provenance alpha · 16
 ديسمبر 2026") was laid out left to right and its date read in the wrong
-order. set_right_to_left(true), called by the app when its language reads
-from the right, gives every line holding a right-to-left letter a
+order. set_right_to_left(true) (through iced_graphics' FontSystem, so
+text is shaped again), called by the app when its language reads from
+the right, gives every line holding a right-to-left letter a
 right-to-left paragraph; lines with none keep the first-letter rule, and
 with the switch off (the default) nothing changes. Upstream has since
 added a base direction for each buffer (Auto, Ltr, Rtl; unreleased after
@@ -18,7 +19,7 @@ direction.
  2 files changed, 18 insertions(+), 1 deletion(-)
 
 diff --git a/src/bidi_para.rs b/src/bidi_para.rs
-index ed0741f..f9a4c0c 100644
+index ed0741f..8f7b7fd 100644
 --- a/src/bidi_para.rs
 +++ b/src/bidi_para.rs
 @@ -3,6 +3,23 @@
@@ -28,9 +29,9 @@ index ed0741f..f9a4c0c 100644
 +static RIGHT_TO_LEFT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 +
 +/// For an app shown in a right-to-left language: a line holding any right-to-left letter then reads right to left,
-+/// even when it starts with a left-to-right word or name.
-+pub fn set_right_to_left(on: bool) {
-+    RIGHT_TO_LEFT.store(on, core::sync::atomic::Ordering::Relaxed);
++/// even when it starts with a left-to-right word or name. Returns what it was before.
++pub fn set_right_to_left(on: bool) -> bool {
++    RIGHT_TO_LEFT.swap(on, core::sync::atomic::Ordering::Relaxed)
 +}
 +
 +/// The paragraph level `line` takes: right to left as above, otherwise from its first strong letter.
