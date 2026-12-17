@@ -215,7 +215,7 @@ impl LinkBox {
             Message::Downloaded(Ok(file)) => return Action::OpenFile(file),
             Message::Downloaded(Err(why)) => {
                 self.stage = Stage::Pick;
-                self.refusal = Some(t!("github_refused_download", why = why).into());
+                self.refusal = Some(why);
             }
             Message::Opened(Ok(app)) => match self.setup() {
                 Some(setup) => return Action::Open(app, setup),
@@ -761,7 +761,11 @@ mod tests {
         b.update(Message::Next, PLENTY);
         b.update(Message::Downloaded(Err("cut off".into())), PLENTY);
         assert_eq!(b.stage, Stage::Pick);
-        assert!(b.refusal.as_deref().unwrap().contains("cut off"));
+        assert_eq!(
+            b.refusal.as_deref(),
+            Some("cut off"),
+            "said as the download said it"
+        );
     }
 
     #[test]

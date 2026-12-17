@@ -94,13 +94,11 @@ fn poll_ticks(secs: &u64) -> futures::channel::mpsc::UnboundedReceiver<Message> 
     rx
 }
 
-/// A test build's remote control (`SIDELIGHT_TEST_COMMANDS=<file>`): each new line of the file,
-/// `settings`, `on`, `off`, `check` or `sign-out`, does what that button does in Settings; `end`
-/// scrolls Settings to its end. `add-tv`, `code <digits>` and `pair` do the Apple TV box's steps,
-/// `open <app file>` drops a file on the window, `auto-refresh` ticks Auto Refresh, `install` presses
-/// Install, `refresh <udid> <kept app>` is the tray's Refresh Now and `choose-tv <udid>` chooses a TV.
-/// `update` and `later` press the update box's buttons; `sign-in`, `email`, `password` and `next` the sign-in's;
-/// `github <link>`, `github-next` and `github-cancel` do the Install from GitHub box's steps.
+/// A test build's remote control (`SIDELIGHT_TEST_COMMANDS=<file>`): each new line of the file does what the
+/// button or menu item its word names does (`settings`, `on`, `off`, `check`, `sign-out`, `end`, `add-tv`,
+/// `code <digits>`, `pair`, `open <app file>`, `auto-refresh`, `install`, `refresh <udid> <kept app>`,
+/// `choose-tv <udid>`, `choose <udid>`, `update`, `later`, `sign-in`, `email`, `password`, `next`, `github <link>`,
+/// `github-next`, `github-cancel`, `check-now`: Check Now for every followed app).
 fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Message> {
     let (tx, rx) = futures::channel::mpsc::unbounded();
     let path = path.clone();
@@ -120,12 +118,19 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                     "choose-tv" => Message::DeviceChosen(
                         Device::apple_tv(<_>::default(), rest.into(), None).device_id,
                     ),
+                    "choose" => Message::ChooseUdid(rest.into()),
                     "code" => Message::TvPairing(tv_pairing::Message::Code(rest.into())),
                     "pair" => Message::TvPairing(tv_pairing::Message::Pair),
                     "open" => Message::Main(general::Message::Dropped(vec![rest.into()])),
                     "github" => Message::GitHubPaste(Some(rest.into()), false),
                     "github-next" => Message::GitHubLink(github_link::Message::Next),
                     "github-cancel" => Message::GitHubLink(github_link::Message::Cancel),
+                    "check-now" => {
+                        let list =
+                            sidelight_store::AppUpdates::load(&crate::app_updates::list_path());
+                        crate::app_updates::check_now(list.apps.into_iter().map(|a| a.id));
+                        continue;
+                    }
                     "auto-refresh" => {
                         Message::Install(package::Message::Set(package::Flag::AutoRefresh, true))
                     }
@@ -226,6 +231,7 @@ pub enum Message {
     Scaled(window::Id, f32),
     /// A device chosen in the device menu, by its number.
     DeviceChosen(u32),
+    ChooseUdid(String),
     DeviceConnected(Device),
     DeviceDisconnected(u32),
     /// "Pair an Apple TV…" chosen in the device menu, and its box's own messages.
@@ -569,6 +575,13 @@ impl Sidelight {
                 self.chosen = self.selected_device.as_ref().map(|d| d.udid.clone());
                 self.settings_device_changed()
             }
+            Message::ChooseUdid(udid) => match self.devices.iter().find(|d| d.udid == udid) {
+                Some(device) => self.update(Message::DeviceChosen(device.device_id)),
+                None => {
+                    log::info!("Test command: no device {udid} in the list");
+                    Task::none()
+                }
+            },
             Message::DeviceConnected(device) => self.connected(device),
             Message::DeviceDisconnected(id) => self.disconnected(id),
             Message::Trust(id, seen) => {

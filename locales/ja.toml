@@ -189,7 +189,6 @@ github_refused_not_found = "そこにGitHubページがないか、非公開に�
 github_refused_limit = "GitHubから、次のページを読む前に待つよう求められています。%{time}以降にもう一度お試しください。"
 github_refused_unreachable = "GitHubに接続できませんでした。インターネット接続を確認して、もう一度お試しください。"
 github_refused_no_checksum = "このリリースのファイルにはGitHubのチェックサムがないため、Sidelightは確認できません。ページからダウンロードして、ここにドロップしてください。"
-github_refused_download = "ダウンロードが完了しませんでした：%{why}"
 github_refused_not_an_app = "ダウンロードしたファイルは、Sidelightが開けるAppではありません。"
 github_refused_no_room = "このコンピュータには空き容量が足りません：%{size}の空きが必要です。"
 github_row = "GitHubからアップデート"

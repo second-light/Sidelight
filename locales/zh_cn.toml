@@ -189,7 +189,6 @@ github_refused_not_found = "那里没有 GitHub 页面，或者它是私有的�
 github_refused_limit = "GitHub 要求 Sidelight 稍等再读取更多页面。请在 %{time} 之后重试。"
 github_refused_unreachable = "无法连接到 GitHub。请检查网络连接后重试。"
 github_refused_no_checksum = "GitHub 没有此发行版文件的校验和，因此 Sidelight 无法检查它。请从页面下载后拖到这里。"
-github_refused_download = "下载未完成：%{why}"
 github_refused_not_an_app = "下载的文件不是 Sidelight 能打开的应用。"
 github_refused_no_room = "这台电脑没有足够的空间：需要 %{size} 的可用空间。"
 github_row = "从 GitHub 更新"

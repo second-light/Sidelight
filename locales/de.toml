@@ -189,7 +189,6 @@ github_refused_not_found = "Dort gibt es keine GitHub-Seite, oder sie ist privat
 github_refused_limit = "GitHub bittet Sidelight, mit weiteren Seiten zu warten. Versuch es ab %{time} noch einmal."
 github_refused_unreachable = "GitHub ist nicht erreichbar. Prüfe die Internetverbindung und versuch es noch einmal."
 github_refused_no_checksum = "GitHub hat keine Prüfsumme für die Datei dieses Releases, deshalb kann Sidelight sie nicht prüfen. Lade sie von der Seite herunter und leg sie hier ab."
-github_refused_download = "Der Download brach ab: %{why}"
 github_refused_not_an_app = "Die heruntergeladene Datei ist keine App, die Sidelight öffnen kann."
 github_refused_no_room = "Auf diesem Computer ist nicht genug Platz frei: Nötig sind %{size}."
 github_row = "Updates von GitHub"

@@ -136,6 +136,11 @@ pub fn read_releases(answer: &[u8], downloads: &str) -> Result<Vec<GhRelease>, R
             if !is_app_file(name) || !on_page || !SIZES.contains(&size) {
                 continue;
             }
+            // A tag made again for each build keeps its first date: its app file's is the build's.
+            let built = asset["updated_at"].as_str().unwrap_or_default();
+            if built.get(..10) > Some(found.published.as_str()) {
+                found.published = built[..10].into();
+            }
             let sha256 = asset["digest"]
                 .as_str()
                 .and_then(|d| d.strip_prefix("sha256:"))
@@ -445,6 +450,32 @@ mod tests {
     fn release(tag: &str, test: bool, assets: Vec<Value>) -> Value {
         json!({ "tag_name": tag, "prerelease": test, "draft": false,
                 "published_at": "2026-12-14T03:00:00Z", "assets": assets })
+    }
+
+    /// A tag made again for each build (SideStore's "nightly") is dated by its app file.
+    #[test]
+    fn a_rebuilt_release_is_dated_by_its_app_file() {
+        let mut nightly = release(
+            "nightly",
+            true,
+            vec![asset("SideStore.ipa", 30_000_000, true)],
+        );
+        nightly["published_at"] = json!("2023-01-04T14:07:28Z");
+        nightly["assets"][0]["updated_at"] = json!("2026-10-27T04:19:38Z");
+        let mut logs = asset("build-logs.zip", 1_000_000, true);
+        logs["updated_at"] = json!("2026-12-01T00:00:00Z");
+        nightly["assets"].as_array_mut().unwrap().push(logs);
+        let mut first = release("1.0", false, vec![asset("App.ipa", 30_000_000, true)]);
+        first["assets"][0]["updated_at"] = json!("2026-12-13T23:00:00Z");
+        let list = read(vec![nightly, first]);
+        assert_eq!(
+            list[0].published, "2026-10-27",
+            "the app file's date, not the logs'"
+        );
+        assert_eq!(
+            list[1].published, "2026-12-14",
+            "published after its file went up"
+        );
     }
 
     fn read(list: Vec<Value>) -> Vec<GhRelease> {

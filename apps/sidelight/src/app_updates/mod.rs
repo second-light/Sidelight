@@ -73,6 +73,11 @@ pub(crate) fn kept_as(into: &Path, file: &Download, ending: &str) -> PathBuf {
 }
 
 /// Downloads `file` into `into` as `<checksum>.part` (`going` hears the bytes; false stops it), renamed once checked.
+/// Why a download stopped, as the self-update box says it.
+fn said(error: sidelight_utils::self_update::UpdateError) -> String {
+    crate::self_update::words(&error).unwrap_or_else(|| error.to_string())
+}
+
 pub(crate) async fn fetch(
     file: &Download,
     ending: &str,
@@ -83,20 +88,21 @@ pub(crate) async fn fetch(
     if kept.exists() {
         return Ok(kept);
     }
-    std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    use sidelight_utils::self_update::UpdateError::{Download as Stopped, Saving};
+    std::fs::create_dir_all(into).map_err(|e| said(Saving(e.to_string())))?;
     let part = into.join(format!("{}.part", hex(&file.sha256)));
     let _ = std::fs::remove_file(&part);
     let source = Source {
         latest: file.url.clone(),
         downloads: file.url.clone(),
     };
-    let client = web_client(&source).map_err(|e| e.to_string())?;
+    let client = web_client(&source).map_err(|e| said(Stopped(e.to_string())))?;
     let got = download(&client, file, &part, going).await;
     if let Err(e) = got {
         let _ = std::fs::remove_file(&part);
-        return Err(e.to_string());
+        return Err(said(e));
     }
-    std::fs::rename(&part, &kept).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, &kept).map_err(|e| said(Saving(e.to_string())))?;
     Ok(kept)
 }
 
@@ -169,9 +175,18 @@ impl check::World for Updater {
     }
 }
 
+/// The updater's own thread, with room for an install nested in a look (a usual thread's 2 MB isn't enough).
+fn on_own_thread(work: impl FnOnce() + Send + 'static) -> std::thread::JoinHandle<()> {
+    std::thread::Builder::new()
+        .name("app updates".into())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(work)
+        .expect("App updates need a thread")
+}
+
 /// Starts the looks on a thread of their own, after downloads cut off last time are cleared away.
 pub(crate) fn start() -> std::thread::JoinHandle<()> {
-    std::thread::spawn(|| {
+    on_own_thread(|| {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -185,7 +200,14 @@ pub(crate) fn start() -> std::thread::JoinHandle<()> {
             let before: HashSet<String> = MARKED.lock().unwrap().0.iter().cloned().collect();
             let mut marked = before.clone();
             runtime.block_on(check::look(&mut state, &updater, &list_path(), &mut marked));
-            *LINES.lock().unwrap() = Some(state.lines.clone());
+            let mut lines = LINES.lock().unwrap();
+            for (id, line) in &state.lines {
+                if lines.as_ref().and_then(|l| l.get(id)) != Some(line) {
+                    log::info!("App updates: {id} {line:?}");
+                }
+            }
+            *lines = Some(state.lines.clone());
+            drop(lines);
             let mut now = MARKED.lock().unwrap();
             // Kept: marks the look left, and any Check Now made while it ran.
             now.0
@@ -326,6 +348,32 @@ mod tests {
             1
         );
         assert_eq!(std::fs::read(&list).unwrap(), before);
+    }
+
+    /// Said in the self-update box's words, in the person's language.
+    #[test]
+    fn a_failed_download_is_said_in_words() {
+        use sidelight_utils::self_update::UpdateError;
+        let check = rust_i18n::t!("update_failed_check").to_string();
+        assert_eq!(said(UpdateError::WrongChecksum), check);
+        let stopped = rust_i18n::t!("update_failed_download").to_string();
+        assert_eq!(said(UpdateError::Download("reset".into())), stopped);
+    }
+
+    /// An install inside a look goes far deeper than a window's install: a 2 MB thread overflowed (a test build).
+    #[test]
+    fn the_updater_thread_has_room_for_an_install() {
+        fn deep(n: u32) -> u64 {
+            let room = std::hint::black_box([n as u8; 64 * 1024]);
+            match n {
+                0 => room[0] as u64,
+                _ => deep(n - 1) + room[1] as u64,
+            }
+        }
+        let went = on_own_thread(|| {
+            std::hint::black_box(deep(100));
+        });
+        assert!(went.join().is_ok());
     }
 
     /// Read from the files themselves: a missing phrase would fall back to English unseen.

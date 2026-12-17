@@ -1,7 +1,6 @@
 //! A waiting update put on its device: in reach, charging (unless Check Now), still there, the same team, then
 //! installed with no one asked anything.
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
@@ -101,6 +100,8 @@ pub(crate) trait Reach {
     /// The device kept for this install alone (`busy.rs`); `None` while anything else has it.
     fn hold(&self, udid: &str) -> Option<Self::Guard>;
     async fn device(&self, app: &FollowedApp, size: u64) -> Found<Self::Hold>;
+    /// The device ready to be asked anything: an Apple TV is reached over the network first.
+    async fn ready(&self, device: Device) -> Result<Device, String>;
     async fn charging(&self, device: &Device) -> Result<Option<bool>, String>;
     async fn installed(&self, device: &Device, id: &str) -> Option<String>;
     fn now(&self, app: &FollowedApp, device: &Device) -> Now;
@@ -144,6 +145,9 @@ pub(crate) async fn install_waiting_with<R: Reach>(
             return Ok(Done::NotYet(Why::Reach));
         }
         Found::Gone => return Ok(Done::NotYet(Why::Reach)),
+    };
+    let Ok(device) = reach.ready(device).await else {
+        return Ok(Done::NotYet(Why::Reach));
     };
     if !now_marked {
         match reach.charging(&device).await {
@@ -322,6 +326,10 @@ impl Reach for Devices {
         device.charging().await.map_err(|e| e.to_string())
     }
 
+    async fn ready(&self, device: Device) -> Result<Device, String> {
+        crate::install::reach_apple_tv(&device).await
+    }
+
     async fn installed(&self, device: &Device, id: &str) -> Option<String> {
         device.installed_version(id).await.ok().flatten()
     }
@@ -432,7 +440,7 @@ mod tests {
     use super::*;
     use crate::app_updates::check::tests::{followed, scratch};
     use sidelight_store::{AppVersion, Waiting};
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
 
     struct Fake {
@@ -442,6 +450,9 @@ mod tests {
         now: Now,
         put: Result<Put, Stopped>,
         puts: Cell<u32>,
+        ready: Result<(), String>,
+        /// The names of the devices each step was given.
+        seen: RefCell<Vec<String>>,
         notices: RefCell<Vec<String>>,
         told: RefCell<HashSet<String>>,
         held: bool,
@@ -477,6 +488,8 @@ mod tests {
                     team: Some("T1".into()),
                 }),
                 puts: Cell::new(0),
+                ready: Ok(()),
+                seen: RefCell::default(),
                 notices: RefCell::default(),
                 told: RefCell::default(),
                 held: false,
@@ -493,21 +506,30 @@ mod tests {
         async fn device(&self, _: &FollowedApp, _: u64) -> Found<()> {
             self.found.borrow_mut().take().unwrap_or(Found::Gone)
         }
-        async fn charging(&self, _: &Device) -> Result<Option<bool>, String> {
+        async fn ready(&self, mut device: Device) -> Result<Device, String> {
+            self.ready.clone()?;
+            device.name = "ready".into();
+            Ok(device)
+        }
+        async fn charging(&self, device: &Device) -> Result<Option<bool>, String> {
+            self.seen.borrow_mut().push(device.name.clone());
             self.charging.clone()
         }
-        async fn installed(&self, _: &Device, _: &str) -> Option<String> {
+        async fn installed(&self, device: &Device, _: &str) -> Option<String> {
+            self.seen.borrow_mut().push(device.name.clone());
             self.installed.clone()
         }
-        fn now(&self, _: &FollowedApp, _: &Device) -> Now {
+        fn now(&self, _: &FollowedApp, device: &Device) -> Now {
+            self.seen.borrow_mut().push(device.name.clone());
             self.now.clone()
         }
         async fn put_on(
             &self,
             _: &FollowedApp,
-            _: &Device,
+            device: &Device,
             _: Option<bool>,
         ) -> Result<Put, Stopped> {
+            self.seen.borrow_mut().push(device.name.clone());
             self.puts.set(self.puts.get() + 1);
             self.put.clone()
         }
@@ -554,6 +576,32 @@ mod tests {
 
     fn go(fake: &Fake, app: &FollowedApp, now_marked: bool, list: &Path) -> Result<Done, String> {
         run(install_waiting_with(fake, app, now_marked, list))
+    }
+
+    #[test]
+    fn the_device_is_made_ready_before_anything_is_asked() {
+        let (app, list, _) = waiting("made-ready");
+        let fake = Fake::default();
+        assert_eq!(go(&fake, &app, false, &list), Ok(Done::Updated));
+        let seen = fake.seen.borrow();
+        assert_eq!(
+            seen.len(),
+            4,
+            "charging, still there, the team, the install"
+        );
+        assert!(seen.iter().all(|name| name == "ready"), "{seen:?}");
+    }
+
+    #[test]
+    fn a_device_not_reached_waits() {
+        let (app, list, _) = waiting("not-reached");
+        let fake = Fake {
+            ready: Err("Living Room isn't answering".into()),
+            ..Fake::default()
+        };
+        assert_eq!(go(&fake, &app, true, &list), Ok(Done::NotYet(Why::Reach)));
+        assert!(fake.seen.borrow().is_empty());
+        assert_eq!(fake.puts.get(), 0);
     }
 
     #[test]
