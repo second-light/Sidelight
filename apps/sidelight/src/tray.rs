@@ -559,6 +559,29 @@ mod tests {
         assert!(line(&menu).len() < long.len());
     }
 
+    /// Dividers only between devices' groups, never closing a submenu.
+    #[test]
+    fn dividers_only_between_devices() {
+        let (menu, mut lines) = (Menu::new(), Lines::default());
+        let mut apps = AppUpdates::default();
+        let followed = crate::app_updates::check::tests::followed;
+        apps.apps.push(followed("a", "U1"));
+        // Open, a divider, Auto Refresh (2), a divider, App Updates (4).
+        let dividers = |menu: &Menu, at: usize| -> Vec<bool> {
+            let lines = menu.items()[at].as_submenu_unchecked().items();
+            lines
+                .iter()
+                .map(|l| matches!(l, MenuItemKind::Predefined(_)))
+                .collect()
+        };
+        lines.fill(&menu, &kept(2), &apps, false);
+        assert_eq!(dividers(&menu, 2), [false, false]);
+        assert_eq!(dividers(&menu, 4), [false, false]);
+        apps.apps.push(followed("b", "U2"));
+        lines.fill(&menu, &kept(2), &apps, false);
+        assert_eq!(dividers(&menu, 4), [false, false, true, false, false]);
+    }
+
     /// The choice as Windows gives it once the menu closes (WM_COMMAND with the line's number), from a menu made
     /// again since it opened: heard, and Quit. It used to be found nowhere and dropped.
     #[test]
