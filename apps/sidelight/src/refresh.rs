@@ -271,7 +271,7 @@ impl Refresher {
             "notice_refresh_failed_again",
             app = app_name(app),
             phone = phone.name,
-            error = error.trim_end_matches('.'),
+            error = crate::screen::plain_error::refresh_error(error).trim_end_matches('.'),
             time = time
         );
         self.notice(&app.path, &text);
