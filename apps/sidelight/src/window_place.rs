@@ -1,7 +1,7 @@
 //! The main window opens at the size and place it was left: hidden at first, put there, then shown, so it never
-//! jumps. The Mac keeps the place itself (the window's frame autosave); Windows in the settings file, saved when the
-//! window closes and at Quit. A place off every screen (one since unplugged) opens in the middle. Linux opens it in
-//! the middle at its least size.
+//! jumps. The Mac keeps the place itself (the window's frame autosave); Windows in the settings file, saved as it
+//! changes and as the window closes. A place off every screen (one since unplugged) opens in the middle. Linux opens
+//! it in the middle at its least size.
 
 use iced::{Task, window};
 
@@ -78,19 +78,23 @@ fn restore(_: &dyn window::Window) {}
 
 #[cfg(windows)]
 mod windows_place {
-    use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 
     use iced::window::{self, raw_window_handle::RawWindowHandle};
     use sidelight_store::{AccountStore, WindowPlace};
-    use windows_sys::Win32::Foundation::{POINT, RECT};
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowPlacement, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SetWindowPlacement,
-        WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+        GetWindowPlacement, SIZE_MINIMIZED, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED,
+        SetWindowPlacement, WINDOWPLACEMENT, WM_ENDSESSION, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE,
+        WM_NCDESTROY, WM_SIZE, WPF_RESTORETOMAXIMIZED,
     };
 
     /// The open main window, for `keep`; 0 while there's none.
     static OPEN: AtomicIsize = AtomicIsize::new(0);
+    /// While the window is dragged or resized by hand.
+    static DRAGGED: AtomicBool = AtomicBool::new(false);
 
     fn store() -> Option<AccountStore> {
         AccountStore::load_sync(&Some(crate::remote::store_path())).ok()
@@ -119,39 +123,79 @@ mod windows_place {
         let RawWindowHandle::Win32(handle) = handle.as_raw() else {
             return;
         };
-        let hwnd = handle.hwnd.get();
-        OPEN.store(hwnd, Relaxed);
-        let Some(place) = store().and_then(|store| store.window_place()) else {
-            return;
-        };
-        let rect = RECT {
-            left: place.left,
-            top: place.top,
-            right: place.right,
-            bottom: place.bottom,
-        };
-        if unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) }.is_null() {
-            return;
+        let hwnd = handle.hwnd.get() as HWND;
+        if let Some(place) = store().and_then(|store| store.window_place()) {
+            put(hwnd, place);
         }
-        // Still hidden unless maximised: it's shown once placed.
-        let shown = if place.maximised {
-            SW_SHOWMAXIMIZED
-        } else {
-            SW_HIDE
-        };
-        let placement = WINDOWPLACEMENT {
-            showCmd: shown as u32,
-            rcNormalPosition: rect,
-            ..placement()
-        };
-        unsafe { SetWindowPlacement(hwnd as _, &placement) };
+        OPEN.store(hwnd as isize, Relaxed);
+        unsafe { SetWindowSubclass(hwnd, Some(watch), 0, 0) };
     }
 
-    /// Saves where the main window is, if it's open: as it closes, and at Quit.
+    /// Puts the hidden window where it was left, unless that's off every screen.
+    fn put(hwnd: HWND, place: WindowPlace) {
+        let mut middle = placement();
+        let mut at = WINDOWPLACEMENT {
+            showCmd: SW_HIDE as u32,
+            rcNormalPosition: RECT {
+                left: place.left,
+                top: place.top,
+                right: place.right,
+                bottom: place.bottom,
+            },
+            ..placement()
+        };
+        unsafe {
+            GetWindowPlacement(hwnd, &mut middle);
+            SetWindowPlacement(hwnd, &at);
+            if MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).is_null() {
+                middle.showCmd = SW_HIDE as u32;
+                SetWindowPlacement(hwnd, &middle);
+                return;
+            }
+            // Again: moved to a screen at another scaling, the first is resized by the change.
+            if place.maximised {
+                at.showCmd = SW_SHOWMAXIMIZED as u32;
+            }
+            SetWindowPlacement(hwnd, &at);
+        }
+    }
+
+    /// Saves the place when a drag ends, on maximise, restore or snap, and as Windows shuts down.
+    unsafe extern "system" fn watch(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        match message {
+            WM_ENTERSIZEMOVE => DRAGGED.store(true, Relaxed),
+            WM_EXITSIZEMOVE => {
+                DRAGGED.store(false, Relaxed);
+                save(hwnd);
+            }
+            WM_SIZE if wparam != SIZE_MINIMIZED as usize && !DRAGGED.load(Relaxed) => save(hwnd),
+            WM_ENDSESSION if wparam != 0 => save(hwnd),
+            WM_NCDESTROY => {
+                unsafe { RemoveWindowSubclass(hwnd, Some(watch), 0) };
+            }
+            _ => {}
+        }
+        unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+    }
+
+    /// Saves where the main window is as it closes, and at Quit.
     pub(crate) fn keep() {
         let hwnd = OPEN.swap(0, Relaxed);
+        if hwnd != 0 {
+            save(hwnd as HWND);
+        }
+    }
+
+    fn save(hwnd: HWND) {
         let mut placement = placement();
-        if hwnd == 0 || unsafe { GetWindowPlacement(hwnd as _, &mut placement) } == 0 {
+        if unsafe { GetWindowPlacement(hwnd, &mut placement) } == 0 {
             return;
         }
         let r = placement.rcNormalPosition;
