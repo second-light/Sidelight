@@ -710,15 +710,12 @@ impl Sidelight {
                 self.update_tray();
                 Task::none()
             }
-            Message::StartedAgain => self.show_if_hidden(),
+            Message::StartedAgain => Task::done(Message::ShowWindow),
             Message::ShowWindow => {
                 crate::macos_app::show_in_dock(true);
                 match self.main_window {
-                    // Windows doesn't bring a minimised window forward: it's restored first.
-                    #[cfg(target_os = "windows")]
+                    // winit doesn't bring a minimised window forward: it's restored first.
                     Some(id) => window::minimize(id, false).chain(window::gain_focus(id)),
-                    #[cfg(not(target_os = "windows"))]
-                    Some(id) => window::gain_focus(id),
                     None => {
                         let (id, opened) = window::open(defaults::main_window());
                         self.main_window = Some(id);
