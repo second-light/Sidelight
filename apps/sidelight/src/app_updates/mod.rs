@@ -328,6 +328,55 @@ mod tests {
         assert_eq!(std::fs::read(&list).unwrap(), before);
     }
 
+    /// Read from the files themselves: a missing phrase would fall back to English unseen.
+    #[test]
+    fn every_language_has_the_github_words() {
+        const PREFIXES: [&str; 8] = [
+            "github_",
+            "app_update",
+            "notice_update",
+            "busy_updating",
+            "tray_app_update",
+            "tray_check_now",
+            "tray_open_page",
+            "tray_stop_updating",
+        ];
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let read = |lang: &str| -> HashMap<String, String> {
+            let text = std::fs::read_to_string(folder.join(format!("{lang}.toml"))).unwrap();
+            let pairs = text.lines().filter_map(|l| l.split_once(" = "));
+            pairs.map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        };
+        let marks = |words: &str| {
+            let after = words.split("%{").skip(1).filter_map(|r| r.split_once('}'));
+            let mut found: Vec<&str> = after.map(|(name, _)| name).collect();
+            found.sort();
+            found.join(",")
+        };
+        let english = read("en");
+        let ours: Vec<&String> = english
+            .keys()
+            .filter(|k| PREFIXES.iter().any(|p| k.starts_with(p)))
+            .collect();
+        assert!(ours.len() >= 40, "the English keys are read");
+        let mut wrong = Vec::new();
+        for lang in rust_i18n::available_locales!() {
+            let words = read(&lang);
+            for key in &ours {
+                match words.get(*key) {
+                    Some(said) if marks(said) == marks(&english[*key]) => {}
+                    said => wrong.push(format!("{lang} {key}: {said:?}")),
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} missing or wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+    }
+
     #[test]
     fn line_before_any_look_comes_from_the_saved_entry() {
         let mut app = followed("never-looked", "U1");
