@@ -130,9 +130,21 @@ pub struct Release {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Download {
     pub url: String,
+    /// 0 when not known.
     pub size: u64,
-    pub sha256: [u8; 32],
+    pub sha256: Option<[u8; 32]>,
 }
+
+impl Download {
+    /// Its checksum, or else its address and size hashed.
+    pub fn key(&self) -> [u8; 32] {
+        self.sha256
+            .unwrap_or_else(|| Sha256::digest(format!("{} {}", self.url, self.size)).into())
+    }
+}
+
+/// The most an unsized download may be.
+const LARGEST_UNSIZED: u64 = 20_000_000_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
@@ -208,7 +220,7 @@ pub fn newer(
             file: Download {
                 url: url.into(),
                 size,
-                sha256,
+                sha256: Some(sha256),
             },
             summary: Summary::read(answer["body"].as_str().unwrap_or_default()),
         })),
@@ -279,6 +291,11 @@ async fn download_to(
 ) -> Result<(), UpdateError> {
     let expected = file.size;
     let wrong = |got| UpdateError::WrongSize { expected, got };
+    let most = if expected > 0 {
+        expected
+    } else {
+        LARGEST_UNSIZED
+    };
     let mut response = client
         .get(&file.url)
         .send()
@@ -286,7 +303,7 @@ async fn download_to(
         .and_then(|r| r.error_for_status())
         .map_err(failed)?;
     if let Some(got) = response.content_length()
-        && got != expected
+        && (got > most || expected > 0 && got != expected)
     {
         return Err(wrong(got));
     }
@@ -296,7 +313,7 @@ async fn download_to(
     let mut done = 0;
     while let Some(chunk) = response.chunk().await.map_err(failed)? {
         done += chunk.len() as u64;
-        if done > expected {
+        if done > most {
             return Err(wrong(done));
         }
         std::io::Write::write_all(&mut saved, &chunk).map_err(saving)?;
@@ -305,11 +322,11 @@ async fn download_to(
             return Err(UpdateError::Cancelled);
         }
     }
-    if done != expected {
+    if expected > 0 && done != expected {
         return Err(wrong(done));
     }
     saved.sync_all().map_err(saving)?;
-    match sum.finalize()[..] == file.sha256 {
+    match file.sha256.is_none_or(|sha| sum.finalize()[..] == sha) {
         true => Ok(()),
         false => Err(UpdateError::WrongChecksum),
     }

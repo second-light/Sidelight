@@ -180,7 +180,7 @@ impl LinkBox {
             tag: offered.release.tag.clone(),
             date: offered.release.published.clone(),
             file_name: asset.name.clone(),
-            sha256: asset.file.sha256,
+            sha256: asset.file.key(),
             // A page with its app only in test versions is followed in them.
             use_tests: self.use_tests || self.tests_only(),
         })
@@ -486,7 +486,7 @@ impl LinkBox {
                         file: Download {
                             url: format!("{downloads}{tag}/{name}"),
                             size: *size,
-                            sha256: [0; 32],
+                            sha256: Some([0; 32]),
                         },
                     })
                     .collect();

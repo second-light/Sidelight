@@ -237,7 +237,7 @@ async fn consider<W: World>(
             settled(app, state)
         }
         Followed::File(release, asset) => {
-            if super::hex(&asset.file.sha256) == app.last_sha256 {
+            if super::hex(&asset.file.key()) == app.last_sha256 {
                 save(list, app, |a| a.checked_at = Some(Utc::now()));
                 state.lines.insert(app.id.clone(), settled(app, state));
                 return;
@@ -298,7 +298,7 @@ fn seen<W: World>(
     }
     let waiting = fetched.ok().flatten();
     let (sha, tag, date) = (
-        super::hex(&asset.file.sha256),
+        super::hex(&asset.file.key()),
         release.tag.clone(),
         release.published.clone(),
     );
@@ -394,7 +394,7 @@ fn still_offered(releases: &[GhRelease], use_tests: bool, sha: &str) -> bool {
         .iter()
         .filter(|r| use_tests || !r.test)
         .flat_map(|r| &r.apps)
-        .any(|a| super::hex(&a.file.sha256) == sha)
+        .any(|a| super::hex(&a.file.key()) == sha)
 }
 
 fn save(list: &Path, app: &FollowedApp, edit: impl FnOnce(&mut FollowedApp)) {

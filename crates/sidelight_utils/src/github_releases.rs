@@ -163,7 +163,7 @@ pub fn read_releases(answer: &[u8], downloads: &str) -> Result<Vec<GhRelease>, R
                     file: Download {
                         url: url.into(),
                         size,
-                        sha256,
+                        sha256: Some(sha256),
                     },
                 }),
                 None => found.unchecked.push(name.into()),
@@ -594,7 +594,7 @@ mod tests {
         let names: Vec<_> = list[0].apps.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["LiveContainer.ipa", "LiveContainer+SideStore.ipa"]);
         assert_eq!(list[0].published, "2026-12-14");
-        assert_eq!(list[0].apps[0].file.sha256, [0xab; 32]);
+        assert_eq!(list[0].apps[0].file.sha256, Some([0xab; 32]));
         assert!(!list[0].test && list[1].test);
         assert_eq!(list[1].apps[0].name, "LC.IPA");
         assert!(list[2].apps.is_empty());

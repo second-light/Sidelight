@@ -69,7 +69,7 @@ pub(crate) fn hex_of(bytes: &[u8]) -> String {
 
 /// `<checksum>.<ending>` in `into`.
 pub(crate) fn kept_as(into: &Path, file: &Download, ending: &str) -> PathBuf {
-    into.join(format!("{}.{ending}", hex(&file.sha256)))
+    into.join(format!("{}.{ending}", hex(&file.key())))
 }
 
 /// Why a download stopped, as the self-update box says it.
@@ -90,7 +90,7 @@ pub(crate) async fn fetch(
     }
     use sidelight_utils::self_update::UpdateError::{Download as Stopped, Saving};
     std::fs::create_dir_all(into).map_err(|e| said(Saving(e.to_string())))?;
-    let part = into.join(format!("{}.part", hex(&file.sha256)));
+    let part = into.join(format!("{}.part", hex(&file.key())));
     let _ = std::fs::remove_file(&part);
     let source = Source {
         latest: file.url.clone(),
