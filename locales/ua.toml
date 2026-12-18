@@ -469,6 +469,7 @@ app_update_no_app = "%{app}: у нових випусках немає заст�
 app_update_other_team = "%{app}: чекає, для %{device} використовується інший обліковий запис"
 app_update_sign_in = "%{app}: %{version} чекає, увійдіть знову в Налаштуваннях"
 app_update_by_hand = "%{app}: %{version}, встановіть із вікна Sidelight"
+app_update_no_checksum = "%{app}: %{version} затримано, джерело більше не вказує контрольну суму"
 app_update_test_build = "%{version}, %{tag} від %{date}"
 busy_refreshing = "Sidelight оновлює застосунок на цьому пристрої. Спробуйте знову, коли оновлення завершиться."
 busy_computer_installing = "Sidelight встановлює застосунок з комп'ютера. Спробуйте знову, коли встановлення завершиться."

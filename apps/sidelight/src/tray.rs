@@ -434,6 +434,7 @@ fn update_line(app: &FollowedApp, line: &Line) -> String {
                 Why::OtherTeam => "app_update_other_team",
                 Why::SignIn => "app_update_sign_in",
                 Why::ByHand => "app_update_by_hand",
+                Why::NoChecksum => "app_update_no_checksum",
             };
             t!(key, app = name, version = version, device = device)
         }
@@ -702,6 +703,10 @@ mod update_tests {
             (
                 waiting(Why::ByHand),
                 "LiveContainer: 3.9.0 to install from Sidelight's window",
+            ),
+            (
+                waiting(Why::NoChecksum),
+                "LiveContainer: 3.9.0 held, its source no longer gives a checksum",
             ),
             (Line::CouldntCheck, "LiveContainer: couldn't check"),
             (Line::NoApp, "LiveContainer: no app in its newest releases"),

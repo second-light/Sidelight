@@ -307,7 +307,10 @@ async fn consider<W: World>(
                 let tag = release.tag.clone();
                 save(list, app, |a| a.noticed = Some(tag));
             }
-            settled(app, state)
+            Line::Waiting {
+                version: release.tag.clone(),
+                why: Why::NoChecksum,
+            }
         }
         Followed::Unchecked(release) => {
             log::warn!(
@@ -907,13 +910,17 @@ pub(crate) mod tests {
             let (mut app, fake) = from_source(&[("1.2", None)]);
             app.checksummed = had;
             let list = list_with(&dir, vec![app]);
+            let mut state = after_first_minute();
             for _ in 0..2 {
-                run(look(
-                    &mut after_first_minute(),
-                    &fake,
-                    &list,
-                    &mut HashSet::new(),
-                ));
+                state = after_first_minute();
+                run(look(&mut state, &fake, &list, &mut HashSet::new()));
+            }
+            if had {
+                let held = Line::Waiting {
+                    version: "1.2".into(),
+                    why: Why::NoChecksum,
+                };
+                assert_eq!(state.lines.get("s"), Some(&held), "the menu says it's held");
             }
             let fetched = fake.fetched.borrow().len();
             assert_eq!(fetched, usize::from(!had), "had a checksum: {had}");

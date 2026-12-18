@@ -469,6 +469,7 @@ app_update_no_app = "%{app}: không có app trong các bản phát hành mới n
 app_update_other_team = "%{app}: đang chờ, %{device} ký bằng tài khoản khác"
 app_update_sign_in = "%{app}: %{version} đang chờ, hãy đăng nhập lại trong Cài đặt"
 app_update_by_hand = "%{app}: %{version} cần cài từ cửa sổ Sidelight"
+app_update_no_checksum = "%{app}: %{version} bị giữ lại, nguồn không còn cung cấp mã kiểm tra"
 app_update_test_build = "%{version}, %{tag} %{date}"
 busy_refreshing = "Sidelight đang làm mới một app trên thiết bị này. Hãy thử lại khi xong."
 busy_computer_installing = "Sidelight đang cài một app từ máy tính. Hãy thử lại khi xong."

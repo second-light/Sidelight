@@ -32,6 +32,8 @@ pub(crate) enum Why {
     SignIn,
     /// The install met a question: it's to be installed from the window.
     ByHand,
+    /// Its source gave a checksum before and gives none now: held, never downloaded.
+    NoChecksum,
 }
 
 use sidelight_utils::github_releases::Reader;

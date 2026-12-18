@@ -469,6 +469,7 @@ app_update_no_app = "%{app}: لا يوجد تطبيق في أحدث إصدارا
 app_update_other_team = "%{app}: قيد الانتظار، %{device} يوقّع بحساب آخر"
 app_update_sign_in = "%{app}: %{version} قيد الانتظار، سجّل الدخول مجددًا من الإعدادات"
 app_update_by_hand = "%{app}: %{version} للتثبيت من نافذة Sidelight"
+app_update_no_checksum = "%{app}: %{version} موقوف، لم يعد مصدره يوفّر مجموعًا اختباريًا"
 app_update_test_build = "%{version}، %{tag} بتاريخ %{date}"
 busy_refreshing = "يحدّث Sidelight تطبيقًا على هذا الجهاز. حاول مجددًا بعد انتهائه."
 busy_computer_installing = "يثبّت Sidelight تطبيقًا من الكمبيوتر. حاول مجددًا بعد انتهائه."
