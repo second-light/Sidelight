@@ -125,6 +125,10 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                     "open" => Message::Main(general::Message::Dropped(vec![rest.into()])),
                     "github" => Message::GitHubPaste(Some(rest.into()), false),
                     "github-next" => Message::GitHubLink(github_link::Message::Next),
+                    "github-choose" => match rest.parse() {
+                        Ok(i) => Message::GitHubLink(github_link::Message::Chosen(i)),
+                        Err(_) => continue,
+                    },
                     "github-cancel" => Message::GitHubLink(github_link::Message::Cancel),
                     "check-now" => {
                         let list =
@@ -703,8 +707,13 @@ impl Sidelight {
                 }
             }
             Message::GitHubPaste(text, by_key) => {
-                use sidelight_utils::github_releases::page_from_link;
-                let link = text.filter(|t| page_from_link(t).is_some());
+                use sidelight_utils::app_sources::{Link, link_kind};
+                // A link the box can read; by key, only a GitHub page or a whole address, not any copied words.
+                let link = text.filter(|t| {
+                    link_kind(t).is_ok_and(|kind| {
+                        !by_key || t.contains("://") || matches!(kind, Link::GitHub(_))
+                    })
+                });
                 if by_key && link.is_none() {
                     return Task::none();
                 }

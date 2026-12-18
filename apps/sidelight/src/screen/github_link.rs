@@ -610,6 +610,11 @@ impl LinkBox {
                     ),
                 };
                 top = top.push(said(release.unwrap_or_default()));
+                // A size the source didn't give: the bar stays empty while the megabytes count up.
+                let part = match total {
+                    0 => 0.0,
+                    total => *done as f32 / *total as f32,
+                };
                 let going = column![
                     row![
                         lined(words(name.unwrap_or_default(), appearance::TEXT, look.text))
@@ -625,7 +630,7 @@ impl LinkBox {
                         ),
                     ]
                     .align_y(Center),
-                    parts::progress(look, *done as f32 / (*total).max(1) as f32, Fill, 6.0),
+                    parts::progress(look, part, Fill, 6.0),
                 ]
                 .spacing(8);
                 body = body.push(going);
@@ -704,7 +709,7 @@ impl LinkBox {
             "empty" => b.typed.clear(),
             "reading" => b.stage = Stage::Reading,
             "notgithub" => {
-                b.typed = "https://example.com/my-app".into();
+                b.typed = "Pixel Arcade".into();
                 b.refusal = Some(t!("github_refused_not_github").into());
             }
             "noapp" => {
@@ -751,11 +756,6 @@ impl LinkBox {
             }
             "source-enter" => b.typed = "https://apps.harbourlabs.dev/altstore.json".into(),
             "source-row" => return None,
-            "source-picks" | "source-icons" => {
-                b.typed = "https://community-apps.sidestore.io/sidecommunity.json".into();
-                b.source = Some(real_source(state == "source-icons"));
-                b.stage = Stage::Pick;
-            }
             name if name.starts_with("source-") => {
                 b.typed = "https://apps.harbourlabs.dev/altstore.json".into();
                 b.source = Some(made_up_source(name));
@@ -830,6 +830,22 @@ fn listed(app: &SourceApp, os: Option<&str>, apple_tv: bool) -> Listed {
     }
 }
 
+/// A plain tile in a colour of the app's name, as a made-up app's icon.
+fn made_up_icon(name: &str) -> Option<iced::widget::image::Handle> {
+    let n = name
+        .bytes()
+        .fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let colour = [
+        (n % 160 + 60) as u8,
+        (n / 7 % 160 + 60) as u8,
+        (n / 49 % 160 + 60) as u8,
+    ];
+    let tile = ::image::RgbImage::from_pixel(96, 96, ::image::Rgb(colour));
+    let mut png = std::io::Cursor::new(Vec::new());
+    tile.write_to(&mut png, ::image::ImageFormat::Png).ok()?;
+    super::package::small_icon_handle(&png.into_inner())
+}
+
 /// A source made up for test builds' pictures: a short one, a long one searched, or one with apps for other devices.
 fn made_up_source(state: &str) -> SourceList {
     let app = |name: &str,
@@ -846,7 +862,7 @@ fn made_up_source(state: &str) -> SourceList {
         test,
         checksum,
         unfit,
-        icon: None,
+        icon: made_up_icon(name),
     };
     let needs = |v: &str| Some(t!("source_app_needs_ios", version = v).to_string());
     let mut apps = vec![
@@ -861,15 +877,7 @@ fn made_up_source(state: &str) -> SourceList {
         ),
         app("Tinier", "Harbour Labs", "1.2", 4, false, true, None),
         app("Foghorn", "Mara Quill", "3.0.2", 22, false, false, None),
-        app(
-            "Pixel Arcade",
-            "Harbour Labs",
-            "2.5 (build 812)",
-            49,
-            true,
-            true,
-            None,
-        ),
+        app("Pixel Arcade", "Harbour Labs", "2.5", 49, true, true, None),
     ];
     match state {
         "source-search" => {
@@ -889,6 +897,7 @@ fn made_up_source(state: &str) -> SourceList {
                 name: "Harbour Labs".into(),
                 apps,
                 search: "pi".into(),
+                icons: true,
                 ..Default::default()
             }
         }
@@ -924,108 +933,16 @@ fn made_up_source(state: &str) -> SourceList {
             SourceList {
                 name: "Harbour Labs and Friends — Community App Collection".into(),
                 apps,
+                icons: true,
                 ..Default::default()
             }
         }
         _ => SourceList {
             name: "Harbour Labs".into(),
             apps,
+            icons: true,
             ..Default::default()
         },
-    }
-}
-
-/// A real source's apps (SideStore Team Picks), for pictures with and without icons:
-/// the icons are read from SIDELIGHT_PREVIEW_ICONS, a folder of them named as below, never fetched.
-fn real_source(icons: bool) -> SourceList {
-    let folder = std::env::var("SIDELIGHT_PREVIEW_ICONS").unwrap_or_default();
-    let icon = |file: &str| {
-        let picture = ::image::open(std::path::Path::new(&folder).join(file)).ok()?;
-        let small = picture.resize_exact(96, 96, ::image::imageops::FilterType::Lanczos3);
-        let mut png = std::io::Cursor::new(Vec::new());
-        small.write_to(&mut png, ::image::ImageFormat::Png).ok()?;
-        super::package::icon_handle_from_bytes(&png.into_inner())
-    };
-    let apps = [
-        (
-            "PPSSPP",
-            "Henrik Rydgård",
-            "1.13.2",
-            14_509_458,
-            "ppsspp.png",
-        ),
-        ("Countdown", "neoarz", "1.6", 720_000, "countdown.jpg"),
-        ("StikNES", "StikNES Team", "5.2", 490_000, "stiknes.png"),
-        (
-            "RetroArch",
-            "libretro",
-            "1.12.0",
-            255_389_680,
-            "retroarch.png",
-        ),
-        (
-            "iSH",
-            "Theodore Dubois and contributors",
-            "1.3.2",
-            4_183_791,
-            "ish.png",
-        ),
-        ("iNDS", "iNDS Team", "1.10.8", 8_553_596, "inds.png"),
-    ];
-    let mut apps: Vec<Listed> = apps
-        .iter()
-        .map(|(name, developer, version, size, file)| Listed {
-            name: (*name).into(),
-            developer: (*developer).into(),
-            version: (*version).into(),
-            size: *size,
-            test: false,
-            checksum: false,
-            unfit: None,
-            icon: icons.then(|| icon(file)).flatten(),
-        })
-        .collect();
-    // The rest of its 23 apps, below the four the list shows at once (their icons not fetched for these pictures).
-    for (name, developer, version, size) in [
-        ("Flappy Bird", "Brandon Plank", "4.3", 2_099_365),
-        ("Play!", "Jean-Philip Desjardins", "0.58", 33_200_000),
-        ("iDOS", "litchie", "2.1", 5_704_322),
-        ("Firebird Emu", "nspire-emus", "1.5", 9_953_289),
-        (
-            "ActiveGS iOS",
-            "yoshisuga & Olivier Goguel",
-            "2021.9",
-            16_593_403,
-        ),
-        ("Ready", "T-Pau", "1.6", 63_972_294),
-        ("MAME4iOS", "yoshisuga", "2022.5", 52_332_306),
-        ("OldOS", "zzanehip", "1.0", 88_173_533),
-        ("unc0ver", "Pwn20wnd", "8.0.2", 54_489_484),
-        ("iTorrent", "XITRIX", "2.0.14", 21_218_913),
-        ("Rewound", "Louis Anslow", "2019.7", 5_628_716),
-        ("ScummVM", "ScummVM Team", "2.6.0", 92_033_520),
-        ("Mini vMac", "Gryphel Project & zydeco", "2.5", 1_194_371),
-        ("XPatcher", "Wh0ba", "2.2", 357_189),
-        ("blurt.blog", "sagarkothari88", "1.0.7", 857_669),
-        ("VCMI", "VCMI Team", "1.6.7", 20_863_158),
-        ("3Speak.tv - Acela", "sagarkothari88", "1.0.3", 857_669),
-    ] {
-        apps.push(Listed {
-            name: name.into(),
-            developer: developer.into(),
-            version: version.into(),
-            size,
-            test: false,
-            checksum: name == "VCMI",
-            unfit: None,
-            icon: None,
-        });
-    }
-    SourceList {
-        name: "SideStore Team Picks".into(),
-        apps,
-        icons,
-        ..Default::default()
     }
 }
 

@@ -38,8 +38,10 @@ pub struct SourceList {
 
 /// Past this many apps, the list gets a search field.
 const SEARCH_FROM: usize = 8;
-/// A source's name is cut here with an ellipsis.
+/// A source's name is cut here with an ellipsis, and a developer's and a version under an app's name.
 const NAME_MOST: usize = 32;
+const DEVELOPER_MOST: usize = 18;
+const VERSION_MOST: usize = 12;
 /// Each app's row.
 const ROW: f32 = 48.0;
 /// The list's most height: four rows, the lines between them and its border, then it scrolls.
@@ -47,13 +49,14 @@ const LIST_MOST: f32 = 4.0 * ROW + 3.0 + 2.0;
 
 /// A source's name as the box and the install page show it.
 pub fn short_name(name: &str) -> String {
-    match name.chars().count() > NAME_MOST {
+    cut(name, NAME_MOST)
+}
+
+fn cut(name: &str, most: usize) -> String {
+    match name.chars().count() > most {
         true => format!(
             "{}…",
-            name.chars()
-                .take(NAME_MOST - 1)
-                .collect::<String>()
-                .trim_end()
+            name.chars().take(most - 1).collect::<String>().trim_end()
         ),
         false => name.into(),
     }
@@ -147,14 +150,14 @@ fn entry<'a>(look: Look, app: &'a Listed, on: bool, i: usize, icons: bool) -> El
         Some(why) => why.clone(),
         None if app.test => t!(
             "source_app_test",
-            developer = app.developer,
-            version = app.version
+            developer = cut(&app.developer, DEVELOPER_MOST),
+            version = cut(&app.version, VERSION_MOST)
         )
         .into(),
         None => t!(
             "source_app_line",
-            developer = app.developer,
-            version = app.version
+            developer = cut(&app.developer, DEVELOPER_MOST),
+            version = cut(&app.version, VERSION_MOST)
         )
         .into(),
     };
@@ -179,4 +182,23 @@ fn entry<'a>(look: Look, app: &'a Listed, on: bool, i: usize, icons: bool) -> El
         .style(move |_, s| style::bare(look, s))
         .on_press_maybe(app.unfit.is_none().then_some(Message::Chosen(i)))
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_names_and_versions_are_cut() {
+        assert_eq!(cut("Harbour", 22), "Harbour");
+        assert_eq!(
+            cut("0.6.2-nightly.2026.10.27.1", VERSION_MOST),
+            "0.6.2-night…"
+        );
+        assert_eq!(short_name(&"ab ".repeat(20)).chars().count(), NAME_MOST);
+        assert_eq!(
+            host("https://apps.example.com:8443/s.json?x=1"),
+            "apps.example.com"
+        );
+    }
 }
