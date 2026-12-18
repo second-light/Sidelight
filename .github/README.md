@@ -346,12 +346,12 @@ things Sidelight does that most others don't. Checked against each one in Decemb
 
 | | Renews apps on a phone away from home | Works on Windows without iTunes |
 |---|---|---|
-| **Sidelight** | <img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"> From the desktop app, with Tailscale built in | <img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"> Set up installs Apple's device service |
-| **SideStore** | <img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"> On the phone itself, on any Wi-Fi, with no computer needed (it takes up one of your 3 app slots) | <img src="images/mark-not-needed.svg" width="16" align="absmiddle" alt="Not needed"> Not needed, it runs on the phone |
-| **atvloadly** | <img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"> Over Tailscale, as a web service run in Docker on a server, with the device's address typed in | <img src="images/mark-not-needed.svg" width="16" align="absmiddle" alt="Not needed"> Not needed, it runs on a server |
-| **AltServer** | <img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"> It finds devices by Bonjour, which Tailscale doesn't carry | <img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"> It needs iTunes and iCloud from Apple's website |
-| **Sideloadly** | <img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"> | <img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"> It needs iTunes and iCloud from Apple's website |
-| **iLoader** | <img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"> It installs SideStore and pairing files | <img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"> It needs iTunes from the Microsoft Store |
+| **Sidelight** | <a href="#how-it-compares"><img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"></a> From the desktop app, with Tailscale built in | <a href="#how-it-compares"><img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"></a> Set up installs Apple's device service |
+| **SideStore** | <a href="#how-it-compares"><img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"></a> On the phone itself, on any Wi-Fi, with no computer needed (it takes up one of your 3 app slots) | <a href="#how-it-compares"><img src="images/mark-not-needed.svg" width="16" align="absmiddle" alt="Not needed"></a> Not needed, it runs on the phone |
+| **atvloadly** | <a href="#how-it-compares"><img src="images/mark-yes.svg" width="16" align="absmiddle" alt="Yes"></a> Over Tailscale, as a web service run in Docker on a server, with the device's address typed in | <a href="#how-it-compares"><img src="images/mark-not-needed.svg" width="16" align="absmiddle" alt="Not needed"></a> Not needed, it runs on a server |
+| **AltServer** | <a href="#how-it-compares"><img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"></a> It finds devices by Bonjour, which Tailscale doesn't carry | <a href="#how-it-compares"><img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"></a> It needs iTunes and iCloud from Apple's website |
+| **Sideloadly** | <a href="#how-it-compares"><img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"></a> | <a href="#how-it-compares"><img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"></a> It needs iTunes and iCloud from Apple's website |
+| **iLoader** | <a href="#how-it-compares"><img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"></a> It installs SideStore and pairing files | <a href="#how-it-compares"><img src="images/mark-no.svg" width="16" align="absmiddle" alt="No"></a> It needs iTunes from the Microsoft Store |
 
 ## How it's tested
 
