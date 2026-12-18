@@ -32,6 +32,8 @@ pub(crate) struct Install<'a> {
     pub team: String,
     pub signer: Signer,
     pub options: &'a SignerOptions,
+    /// The device's iOS as the app went on, when it was read.
+    pub os_version: Option<String>,
 }
 
 impl<'a> Install<'a> {
@@ -60,6 +62,7 @@ impl<'a> Install<'a> {
             team: installed.team.clone().unwrap_or_default(),
             signer,
             options,
+            os_version: installed.os_version.clone(),
         }
     }
 }
@@ -146,6 +149,9 @@ fn noted(app: &mut FollowedApp, install: &Install) -> Option<PathBuf> {
     app.team = install.team.clone();
     app.signer = install.signer.clone();
     app.other_team = false;
+    if let Some(os) = &install.os_version {
+        app.os_version = os.clone();
+    }
     let (installed, tests) = (&app.installed, app.use_tests);
     app.waiting
         .take_if(|w| judge(installed, &w.version, tests) == Verdict::Leave)
@@ -233,6 +239,7 @@ pub(crate) mod tests {
             team: "ABCDE12345".into(),
             signer: Signer::AppleId("someone".into()),
             options,
+            os_version: None,
         }
     }
 

@@ -357,9 +357,9 @@ pub fn update(
     asking: &str,
 ) -> Result<(), UpdateError> {
     // Sidelight's own file always has its checksum: without one nothing is downloaded.
-    let Some(sha256) = release.file.sha256 else {
+    if release.file.sha256.is_none() {
         return Err(UpdateError::WrongChecksum);
-    };
+    }
     let saving = |error: std::io::Error| UpdateError::Saving(error.to_string());
     let work = crate::stage::Stage::new("self_update")
         .map_err(|error| UpdateError::Saving(error.to_string()))?;
@@ -396,7 +396,7 @@ pub fn update(
         Kind::WindowsInstalled => {
             // Held open from the check until the installer has started, so nothing can change it in between.
             let held = on_windows::hold(&file).map_err(saving)?;
-            if checksum(&mut &held).map_err(saving)? != sha256 {
+            if Some(checksum(&mut &held).map_err(saving)?) != release.file.sha256 {
                 return Err(UpdateError::WrongChecksum);
             }
             before();
