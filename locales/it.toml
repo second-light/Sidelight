@@ -575,5 +575,5 @@ sidestore_step_trust = "In Impostazioni › Generali › VPN e gestione disposit
 sidestore_step_developer = "Attiva Impostazioni › Privacy e sicurezza › Modalità sviluppatore. L'%{device} si riavvia."
 sidestore_step_wireguard = "Scarica WireGuard dall'App Store: inquadra questo codice con la fotocamera dell'%{device}."
 sidestore_step_vpn = "In SideStore, Settings › User Customizations: tocca Export WireGuard Config, aggiungilo in WireGuard e attivalo. Poi attiva EMProxy (WireGuard) Server, riapri SideStore e tocca Settings › Developer Options › Start EMProxy."
-sidestore_step_sign_in = "Accedi a SideStore con lo stesso Apple ID, poi in My Apps tocca 7 DAYS accanto a SideStore."
+sidestore_step_sign_in = "Accedi a SideStore con lo stesso Apple ID, poi in My Apps tocca il pulsante dei giorni accanto a SideStore (7\u00a0DAYS, o 365\u00a0DAYS con un Apple ID a pagamento)."
 sidestore_guide = "La guida di SideStore"

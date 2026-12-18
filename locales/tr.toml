@@ -575,5 +575,5 @@ sidestore_step_trust = "Ayarlar › Genel › VPN ve Aygıt Yönetimi'nde Apple 
 sidestore_step_developer = "Ayarlar › Gizlilik ve Güvenlik › Geliştirici Modu'nu aç. %{device} yeniden başlar."
 sidestore_step_wireguard = "WireGuard'ı App Store'dan al: bu kodu %{device} kamerasıyla tara."
 sidestore_step_vpn = "SideStore'da Settings › User Customizations: Export WireGuard Config'e dokun, WireGuard'a ekle ve aç. Sonra EMProxy (WireGuard) Server'ı aç, SideStore'u yeniden aç ve Settings › Developer Options › Start EMProxy'ye dokun."
-sidestore_step_sign_in = "SideStore'a aynı Apple Kimliğiyle giriş yap, sonra My Apps'te SideStore'un yanındaki 7 DAYS'e dokun."
+sidestore_step_sign_in = "SideStore'a aynı Apple Kimliğiyle giriş yap, sonra My Apps'te SideStore'un yanındaki gün düğmesine dokun (7\u00a0DAYS, ücretli Apple Kimliğiyle 365\u00a0DAYS)."
 sidestore_guide = "SideStore'un kendi rehberi"

@@ -19,7 +19,8 @@ file, the file SideStore needs to talk to your device.
    4. In SideStore, Settings › User Customizations: tap Export WireGuard Config, add it in WireGuard and switch it on.
       Then switch on EMProxy (WireGuard) Server, open SideStore again and tap Settings › Developer Options › Start
       EMProxy.
-   5. Sign in to SideStore with the same Apple ID, then in My Apps tap 7 DAYS beside SideStore.
+   5. Sign in to SideStore with the same Apple ID, then in My Apps tap the days button beside SideStore: 7 DAYS, or
+      365 DAYS with a paid Apple ID.
 
    **SideStore's guide** on that page opens SideStore's own instructions.
 
@@ -38,7 +39,7 @@ The box says which version is there.
 
 SideStore installed this way is followed by [App Updates](app-updates.md), like an app installed from its GitHub page:
 a new stable version goes on by itself, on an iPhone or iPad while it's plugged in to charge. Auto Refresh renews it
-before its 7 days are up, as it does every app.
+before it runs out, as it does every app.
 
 ## Which SideStore
 
