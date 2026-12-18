@@ -29,8 +29,84 @@ use crate::sign_with::Chosen;
 use sidelight_core::developer::Platform;
 use sidelight_utils::PlistInfoTrait;
 use sidelight_utils::own_certificate::{self, DeviceKind, Target};
+use sidelight_utils::wifi::KeptAwake;
+
+/// The install page's device kept awake (`Device::kept_awake`): a phone on Wi-Fi takes about 12.6 s to be held
+/// (wifi/awake.rs), which an install waited for after Install was pressed. Asked for as the page shows instead, the
+/// wait has mostly passed by then; the install's own hold shares this one (`awake::Keeper`), so nothing stacks.
+pub(super) struct KeptForInstall {
+    device_id: u32,
+    /// Dropped, it ends the asking (a phone that hasn't woken isn't asked for 10 minutes after the page has gone).
+    _stop: futures::channel::oneshot::Sender<()>,
+    _awake: Option<Awake>,
+}
+
+/// What keeps the phone awake, carried to the window by `Message::KeptAwake`.
+#[derive(Clone)]
+pub struct Awake {
+    _held: Arc<KeptAwake>,
+}
+
+impl std::fmt::Debug for Awake {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Awake")
+    }
+}
 
 impl Sidelight {
+    /// After every message: the chosen device is kept awake while the install page shows for an install to it, and
+    /// through that install's progress; another device chosen, signing to a file, or any other page lets it go.
+    pub(super) fn keep_awake_for_install(&mut self) -> Task<Message> {
+        let page = match &self.screen {
+            Screen::Install(page) => Some(page),
+            Screen::Progress(_) => self.install_page.as_ref(),
+            _ => None,
+        };
+        let wanted = page
+            .filter(|page| page.options.install_mode == SignerInstallMode::Install)
+            .and(self.selected_device.as_ref());
+        let held = self.awake_for_install.as_ref().map(|kept| kept.device_id);
+        if held == wanted.map(|device| device.device_id) {
+            return Task::none();
+        }
+        self.awake_for_install = None;
+        let Some(device) = wanted.cloned() else {
+            return Task::none();
+        };
+        let (stop, stopped) = futures::channel::oneshot::channel::<()>();
+        let id = device.device_id;
+        self.awake_for_install = Some(KeptForInstall {
+            device_id: id,
+            _stop: stop,
+            _awake: None,
+        });
+        let keeping = move || async move {
+            let kept = std::pin::pin!(device.kept_awake());
+            match futures::future::select(kept, stopped).await {
+                futures::future::Either::Left((kept, _)) => kept.ok(),
+                futures::future::Either::Right(_) => None,
+            }
+        };
+        let done = move |kept: Option<KeptAwake>| {
+            let awake = kept.map(|kept| Awake {
+                _held: Arc::new(kept),
+            });
+            Message::KeptAwake(id, awake)
+        };
+        crate::background::task(Threads::One, keeping, done)
+    }
+
+    /// Kept while the page still wants that device; dropped otherwise.
+    pub(super) fn kept_awake_for_install(&mut self, id: u32, awake: Option<Awake>) {
+        if let Some(kept) = self
+            .awake_for_install
+            .as_mut()
+            .filter(|k| k.device_id == id)
+        {
+            kept._awake = awake;
+        }
+    }
+
     pub(super) fn on_install(&mut self, message: package::Message) -> Task<Message> {
         let Screen::Install(page) = &mut self.screen else {
             return Task::none();
