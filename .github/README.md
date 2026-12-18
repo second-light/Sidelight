@@ -102,6 +102,13 @@ file**.
 
 <a href="../docs/sidestore.md"><img src="images/button-how-it-works.svg" height="28" alt="How it works"></a>
 
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/sidestore-dark.png">
+  <img src="images/sidestore-light.png" width="880" alt="Install SideStore: the box showing the newest stable SideStore, then the finished page with the steps left on the phone and a QR code for WireGuard">
+</picture>
+</div>
+
 ### Updates in seconds
 
 Most sideloaders send the whole app every single time, even if only a couple of files changed. Sidelight remembers
