@@ -13,6 +13,10 @@ use crate::self_update::{Source as Place, web_client};
 
 /// The most a source's answer may be: the largest known (a mirror of thousands of versions) is about 10 MB.
 pub const LARGEST_SOURCE: usize = 20_000_000;
+/// The most apps a source may list: the largest known lists about 2,000.
+const MOST_APPS: usize = 10_000;
+/// The longest a source or icon may take to arrive, so a server trickling bytes can't hold Sidelight up.
+const LONGEST_FETCH: std::time::Duration = std::time::Duration::from_secs(120);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
@@ -184,8 +188,14 @@ pub async fn fetch_source(url: &str) -> Result<Source, ReadError> {
     read_source(&answer).map_err(ReadError::Source)
 }
 
-/// Fetches what's at `url` (https only), if it's no more than `most` bytes.
+/// Fetches what's at `url` (https only), if it's no more than `most` bytes and comes within 2 minutes.
 pub async fn fetch_small(url: &str, most: usize) -> Result<Vec<u8>, ReadError> {
+    tokio::time::timeout(LONGEST_FETCH, fetch_whole(url, most))
+        .await
+        .unwrap_or_else(|_| Err(ReadError::Unreachable("it took too long".into())))
+}
+
+async fn fetch_whole(url: &str, most: usize) -> Result<Vec<u8>, ReadError> {
     let place = Place {
         latest: url.into(),
         downloads: url.into(),
@@ -216,11 +226,16 @@ pub fn read_source(answer: &[u8]) -> Result<Source, SourceError> {
     let root: Value = serde_json::from_slice(answer).map_err(|_| SourceError::NotASource)?;
     let entries = root["apps"].as_array().ok_or(SourceError::NotASource)?;
     let mut apps: Vec<SourceApp> = Vec::new();
+    let mut at: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for entry in entries {
         let Some(app) = read_app(entry) else { continue };
-        match apps.iter_mut().find(|a| a.bundle_id == app.bundle_id) {
-            Some(same) => same.versions.extend(app.versions),
-            None => apps.push(app),
+        match at.get(&app.bundle_id) {
+            Some(&i) => apps[i].versions.extend(app.versions),
+            None if apps.len() == MOST_APPS => return Err(SourceError::TooBig),
+            None => {
+                at.insert(app.bundle_id.clone(), apps.len());
+                apps.push(app);
+            }
         }
     }
     for app in &mut apps {
@@ -698,6 +713,18 @@ mod tests {
         ] {
             assert_eq!(link_kind(bad), Err(BadLink::NotALink), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_source_listing_too_many_apps_is_refused() {
+        let apps = |n: usize| {
+            let apps: Vec<_> = (0..n)
+                .map(|i| json!({ "bundleIdentifier": format!("a{i}"), "versions": [] }))
+                .collect();
+            serde_json::to_vec(&json!({ "name": "S", "apps": apps })).unwrap()
+        };
+        assert_eq!(read_source(&apps(MOST_APPS)).unwrap().apps.len(), MOST_APPS);
+        assert_eq!(read_source(&apps(MOST_APPS + 1)), Err(SourceError::TooBig));
     }
 
     #[test]

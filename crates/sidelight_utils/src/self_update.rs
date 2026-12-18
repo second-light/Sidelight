@@ -295,10 +295,11 @@ async fn download_to(
 ) -> Result<(), UpdateError> {
     let expected = file.size;
     let wrong = |got| UpdateError::WrongSize { expected, got };
-    let most = if expected > 0 {
-        expected
-    } else {
-        LARGEST_UNSIZED
+    // Unsized: no more than half the room left, so an endless answer can't fill the disk.
+    let room = to.parent().and_then(crate::free_space_at);
+    let most = match expected {
+        0 => room.map_or(LARGEST_UNSIZED, |r| (r / 2).min(LARGEST_UNSIZED)),
+        _ => expected,
     };
     let mut response = client
         .get(&file.url)
