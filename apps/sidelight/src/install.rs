@@ -38,9 +38,7 @@ struct Waking {
 
 impl Waking {
     fn start(device: Option<&Device>) -> Self {
-        let asking = device
-            .cloned()
-            .map(|device| tokio::spawn(async move { device.kept_awake().await }));
+        let asking = device.map(Device::kept_awake_task);
         Self {
             asking,
             _awake: None,

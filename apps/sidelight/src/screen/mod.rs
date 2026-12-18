@@ -236,8 +236,6 @@ pub enum Message {
     Scaled(window::Id, f32),
     /// A device chosen in the device menu, by its number.
     DeviceChosen(u32),
-    /// The install page's device kept awake, or not.
-    KeptAwake(u32, Option<install_flow::Awake>),
     ChooseUdid(String),
     DeviceConnected(Device),
     DeviceDisconnected(u32),
@@ -584,10 +582,6 @@ impl Sidelight {
                 self.selected_device = Some(device.clone());
                 self.chosen = self.selected_device.as_ref().map(|d| d.udid.clone());
                 self.settings_device_changed()
-            }
-            Message::KeptAwake(id, awake) => {
-                self.kept_awake_for_install(id, awake);
-                Task::none()
             }
             Message::ChooseUdid(udid) => match self.devices.iter().find(|d| d.udid == udid) {
                 Some(device) => self.update(Message::DeviceChosen(device.device_id)),
