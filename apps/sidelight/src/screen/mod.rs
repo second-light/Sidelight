@@ -1026,6 +1026,7 @@ impl Sidelight {
                 // An iPhone or iPad gives its system version; an Apple TV or this Mac isn't asked.
                 let device = self.selected_device.clone();
                 let device = device.filter(|d| !d.is_mac && !d.apple_tv);
+                let asked = url.clone();
                 task(
                     Threads::One,
                     move || async move {
@@ -1035,7 +1036,7 @@ impl Sidelight {
                         };
                         (sidelight_utils::app_sources::fetch_source(&url).await, os)
                     },
-                    |(read, os)| Message::GitHubLink(Box::SourceRead(read, os)),
+                    move |(read, os)| Message::GitHubLink(Box::SourceRead(asked.clone(), read, os)),
                 )
             }
             Action::Icons {

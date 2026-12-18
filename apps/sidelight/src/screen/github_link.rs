@@ -29,7 +29,8 @@ pub enum Message {
     Next,
     Read(Result<Releases, ReadError>),
     /// A source read, with the device's system version if known.
-    SourceRead(Result<Source, SourceError>, Option<String>),
+    /// A source's answer, by its address (one the box no longer waits for is let go), and the device's iOS.
+    SourceRead(String, Result<Source, SourceError>, Option<String>),
     /// An app's icon fetched: the source's address, the app's place in it.
     Icon(String, usize, iced::widget::image::Handle),
     Chosen(usize),
@@ -265,6 +266,7 @@ impl LinkBox {
             Message::Next if self.stage == Stage::Enter => match link_kind(&self.typed) {
                 Ok(Link::GitHub(page)) => {
                     self.stage = Stage::Reading;
+                    self.source_url = None;
                     self.page = Some(page.clone());
                     return Action::Read(page);
                 }
@@ -310,11 +312,13 @@ impl LinkBox {
                 self.stage = Stage::Enter;
                 self.refusal = Some(refusal(&why));
             }
-            Message::SourceRead(Ok(source), os) => {
+            Message::SourceRead(url, ..)
+                if self.stage != Stage::Reading || self.source_url.as_ref() != Some(&url) => {}
+            Message::SourceRead(_, Ok(source), os) => {
                 self.os_version = os;
                 return self.source_read(source);
             }
-            Message::SourceRead(Err(why), _) => {
+            Message::SourceRead(_, Err(why), _) => {
                 self.stage = Stage::Enter;
                 self.refusal = Some(source_refusal(&why));
             }
@@ -1082,8 +1086,23 @@ mod tests {
         let source =
             sidelight_utils::app_sources::read_source(&serde_json::to_vec(&answer).unwrap())
                 .unwrap();
-        let action = b.update(Message::SourceRead(Ok(source), os.map(Into::into)), PLENTY);
+        let url = b.source_url.clone().unwrap();
+        let action = b.update(
+            Message::SourceRead(url, Ok(source), os.map(Into::into)),
+            PLENTY,
+        );
         (b, action)
+    }
+
+    #[test]
+    fn a_late_answer_for_another_source_is_let_go() {
+        let mut b = LinkBox::new(false, "apps.example.com/s.json".into());
+        b.update(Message::Next, PLENTY);
+        let other = Err(SourceError::NotFound);
+        let late = Message::SourceRead("https://old.example.com/s.json".into(), other, None);
+        b.update(late, PLENTY);
+        assert_eq!(b.stage, Stage::Reading, "still waiting for its own source");
+        assert!(b.refusal.is_none());
     }
 
     #[test]
