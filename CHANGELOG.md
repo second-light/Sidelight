@@ -14,7 +14,8 @@ Newest first. Most entries link to the document that explains how the change wor
 ### Changed
 - **Installs over Wi-Fi start sooner.** Sidelight starts keeping the phone awake as soon as the install page or the
   Install from a link box opens, and signs in to Apple and signs the app while it waits. An install that took about
-  16 seconds to start now usually takes 2 to 9.
+  16 seconds to start now takes about 6 once the page has been open a few seconds, and about 8 from the Install from a
+  link box.
 
 ### Fixed
 - **App Updates keeps finding an app's file when its name changes.** Apps that put a random code in their
