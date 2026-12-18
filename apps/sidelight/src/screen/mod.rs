@@ -101,7 +101,7 @@ fn poll_ticks(secs: &u64) -> futures::channel::mpsc::UnboundedReceiver<Message> 
 /// button or menu item its word names does (`settings`, `on`, `off`, `check`, `sign-out`, `end`, `add-tv`,
 /// `code <digits>`, `pair`, `open <app file>`, `auto-refresh`, `install`, `refresh <udid> <kept app>`,
 /// `choose-tv <udid>`, `choose <udid>`, `update`, `later`, `sign-in`, `email`, `password`, `next`, `github <link>`,
-/// `github-next`, `github-cancel`, `check-now`: Check Now for every followed app).
+/// `github-next`, `github-cancel`, `check-now`, `sidestore…`, `shot <file>`: the window's picture).
 fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Message> {
     let (tx, rx) = futures::channel::mpsc::unbounded();
     let path = path.clone();
@@ -122,6 +122,7 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                         Device::apple_tv(<_>::default(), rest.into(), None).device_id,
                     ),
                     "choose" => Message::ChooseUdid(rest.into()),
+                    "shot" => Message::TestShot(rest.into(), None),
                     "code" => Message::TvPairing(tv_pairing::Message::Code(rest.into())),
                     "pair" => Message::TvPairing(tv_pairing::Message::Pair),
                     "open" => Message::Main(general::Message::Dropped(vec![rest.into()])),
@@ -290,6 +291,8 @@ pub enum Message {
 
     // A test build's preview of Settings (remote::preview)
     PreviewShot(window::Screenshot),
+    /// A test command: the window's picture saved to this file (as PPM), taken first if there's none yet.
+    TestShot(String, Option<window::Screenshot>),
     /// A test command: Settings scrolled to its end.
     TestScrollEnd,
     /// A test command for the sign-in window (none opens it).
@@ -890,16 +893,18 @@ impl Sidelight {
             },
             Message::PreviewShot(shot) => {
                 if let Some(path) = std::env::var_os("SIDELIGHT_PREVIEW_SHOT") {
-                    let (w, h) = (shot.size.width, shot.size.height);
-                    let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
-                    for px in shot.rgba.chunks_exact(4) {
-                        ppm.extend_from_slice(&px[..3]);
-                    }
-                    if let Err(e) = std::fs::write(&path, ppm) {
-                        log::error!("Preview picture not saved: {e}");
-                    }
+                    save_shot(&shot, std::path::Path::new(&path));
                 }
                 iced::exit()
+            }
+            Message::TestShot(path, None) => match self.main_window {
+                Some(window) => window::screenshot(window)
+                    .map(move |shot| Message::TestShot(path.clone(), Some(shot))),
+                None => Task::none(),
+            },
+            Message::TestShot(path, Some(shot)) => {
+                save_shot(&shot, std::path::Path::new(&path));
+                Task::none()
             }
         }
     }
@@ -1757,6 +1762,18 @@ fn source_icons(
 /// An iPhone or iPad: what Install SideStore is for.
 fn phone_or_ipad(device: &Device) -> bool {
     !device.is_mac && !device.apple_tv
+}
+
+/// A window's picture saved as PPM, for test builds' pictures.
+fn save_shot(shot: &window::Screenshot, path: &std::path::Path) {
+    let (w, h) = (shot.size.width, shot.size.height);
+    let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+    for px in shot.rgba.chunks_exact(4) {
+        ppm.extend_from_slice(&px[..3]);
+    }
+    if let Err(e) = std::fs::write(path, ppm) {
+        log::error!("Preview picture not saved: {e}");
+    }
 }
 
 /// A downloaded app opened, copied into its own work folder so the download can go at once.
