@@ -1,5 +1,6 @@
-//! Install from GitHub: the box a GitHub link is pasted into, the file picked when a release has several, and the
-//! download, before the install page takes over. A test build shows its states made up with SIDELIGHT_PREVIEW_GITHUB.
+//! Install from a link: the box a GitHub page or a source is pasted into, the file (or the source's app) picked, and
+//! the download, before the install page takes over. A test build shows its states made up with
+//! SIDELIGHT_PREVIEW_GITHUB.
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +16,7 @@ use sidelight_utils::github_releases::{
 };
 use sidelight_utils::self_update::Download;
 
+use super::link_source::{Listed, SourceList};
 use super::parts::{self, at_start, choices, help, labelled, lined, text_field, words};
 use crate::appearance::{self, INTER_MEDIUM, Look, Symbol, radio, style, tick};
 
@@ -24,6 +26,8 @@ pub enum Message {
     Next,
     Read(Result<Releases, ReadError>),
     Chosen(usize),
+    /// Typed in a source's search.
+    Search(String),
     UseTests(bool),
     /// Bytes downloaded so far.
     Done(u64),
@@ -79,6 +83,8 @@ pub struct LinkBox {
     pub refusal: Option<String>,
     page: Option<Page>,
     releases: Vec<GhRelease>,
+    /// A source pasted in place of a GitHub page, once read.
+    source: Option<SourceList>,
     pub chosen: usize,
     pub use_tests: bool,
     /// The chosen device is an Apple TV: its file is chosen first.
@@ -88,7 +94,7 @@ pub struct LinkBox {
 
 const WIDTH: f32 = 400.0;
 
-fn mb(bytes: u64) -> String {
+pub(super) fn mb(bytes: u64) -> String {
     match bytes {
         b if b >= 1_000_000_000 => format!("{:.1} GB", b as f64 / 1e9),
         b => format!("{} MB", (b as f64 / 1e6).round().max(1.0) as u64),
@@ -137,6 +143,7 @@ impl LinkBox {
             refusal: None,
             page: None,
             releases: Vec::new(),
+            source: None,
             chosen: 0,
             use_tests: false,
             apple_tv,
@@ -194,7 +201,14 @@ impl LinkBox {
                 }
                 None => self.refusal = Some(t!("github_refused_not_github").into()),
             },
-            Message::Next if self.stage == Stage::Pick => return self.download(free_space),
+            Message::Next if self.stage == Stage::Pick => match &mut self.source {
+                // The one warning for an app with no checksum, then on (the download comes with the reader).
+                Some(source) => {
+                    let unchecked = source.apps.get(self.chosen).is_some_and(|a| !a.checksum);
+                    source.warned = unchecked && !source.warned;
+                }
+                None => return self.download(free_space),
+            },
             Message::Next => {}
             Message::Read(Ok(read)) => {
                 self.page = read.moved_to.or(self.page.take());
@@ -205,7 +219,17 @@ impl LinkBox {
                 self.stage = Stage::Enter;
                 self.refusal = Some(refusal(&why));
             }
-            Message::Chosen(i) => self.chosen = i,
+            Message::Chosen(i) => {
+                self.chosen = i;
+                if let Some(source) = &mut self.source {
+                    source.warned = false;
+                }
+            }
+            Message::Search(typed) => {
+                if let Some(source) = &mut self.source {
+                    source.search = typed;
+                }
+            }
             Message::UseTests(on) => {
                 self.use_tests = on;
                 self.chosen = first_choice(self.files(), self.apple_tv);
@@ -328,6 +352,13 @@ impl LinkBox {
                     ),
                 }
             }
+            Stage::Pick if self.source.is_some() => {
+                let source = self.source.as_ref().unwrap();
+                let (line, parts, next) = source.view(look, self.chosen, self.refusal.clone());
+                top = top.push(said(line));
+                body = parts;
+                (next, Some(Message::Next))
+            }
             Stage::Pick => {
                 let offered = self.offered();
                 let release = offered.as_ref().map(|o| self.release_line(o.release));
@@ -439,7 +470,8 @@ impl LinkBox {
     }
 
     /// The box in one of its states, made up, for test builds' pictures: `enter`, `empty`, `reading`, `notgithub`,
-    /// `noapp`, `pick`, `tests`, `newertest`, `downloading`.
+    /// `noapp`, `pick`, `tests`, `newertest`, `downloading`; a source's: `source-enter`, `source-short`,
+    /// `source-search`, `source-unfit`, `source-warn`.
     pub fn preview() -> Option<Self> {
         option_env!("SIDELIGHT_TEST_SWITCHES")?;
         let state = std::env::var("SIDELIGHT_PREVIEW_GITHUB").ok()?;
@@ -533,6 +565,22 @@ impl LinkBox {
                 (b.page, b.releases) = (Some(page), vec![alpha, full]);
                 b.stage = Stage::Pick;
             }
+            "source-enter" => b.typed = "https://apps.harbourlabs.dev/altstore.json".into(),
+            "source-row" => return None,
+            name if name.starts_with("source-") => {
+                b.typed = "https://apps.harbourlabs.dev/altstore.json".into();
+                b.source = Some(made_up_source(name));
+                b.stage = Stage::Pick;
+                b.chosen = match name {
+                    "source-search" => 7,
+                    "source-unfit" => 1,
+                    "source-warn" => 2,
+                    _ => 0,
+                };
+                if name == "source-warn" {
+                    b.source.as_mut().unwrap().warned = true;
+                }
+            }
             "downloading" => {
                 b.chosen = 1;
                 b.stage = Stage::Downloading {
@@ -543,6 +591,110 @@ impl LinkBox {
             _ => return None,
         }
         Some(b)
+    }
+}
+
+/// A source made up for test builds' pictures: a short one, a long one searched, or one with apps for other devices.
+fn made_up_source(state: &str) -> SourceList {
+    let app = |name: &str,
+               developer: &str,
+               version: &str,
+               mb: u64,
+               test,
+               checksum,
+               unfit: Option<String>| Listed {
+        name: name.into(),
+        developer: developer.into(),
+        version: version.into(),
+        size: mb * 1_000_000,
+        test,
+        checksum,
+        unfit,
+    };
+    let needs = |v: &str| Some(t!("source_app_needs_ios", version = v).to_string());
+    let mut apps = vec![
+        app(
+            "Pixel Arcade",
+            "Harbour Labs",
+            "2.4.1",
+            48,
+            false,
+            true,
+            None,
+        ),
+        app("Tinier", "Harbour Labs", "1.2", 4, false, true, None),
+        app("Foghorn", "Mara Quill", "3.0.2", 22, false, false, None),
+        app(
+            "Pixel Arcade",
+            "Harbour Labs",
+            "2.5 (build 812)",
+            49,
+            true,
+            true,
+            None,
+        ),
+    ];
+    match state {
+        "source-search" => {
+            for (name, dev, v, size) in [
+                ("Lantern", "Ostrich Apps", "5.1", 31),
+                ("Driftwood", "Kelp & Co", "0.9.4", 12),
+                ("Notebook Plus", "Mara Quill", "7.2", 18),
+                ("Pinwheel", "Ostrich Apps", "1.0.3", 9),
+                ("Quayside", "Harbour Labs", "4.4", 27),
+                ("Saltmarsh", "Kelp & Co", "2.2", 15),
+                ("Spinnaker", "Ostrich Apps", "1.8", 40),
+                ("Tidewater", "Mara Quill", "6.0.1", 21),
+            ] {
+                apps.push(app(name, dev, v, size, false, true, None));
+            }
+            SourceList {
+                name: "Harbour Labs".into(),
+                apps,
+                search: "pi".into(),
+                warned: false,
+            }
+        }
+        "source-unfit" => {
+            apps.truncate(2);
+            apps.push(app(
+                "Lantern TV",
+                "Ostrich Apps",
+                "5.1",
+                31,
+                false,
+                true,
+                Some(t!("source_app_tv_only").into()),
+            ));
+            apps.push(app(
+                "Quayside",
+                "Harbour Labs",
+                "4.4",
+                27,
+                false,
+                true,
+                needs("27.2"),
+            ));
+            apps.push(app(
+                "Driftwood",
+                "Kelp & Co",
+                "0.9.4",
+                12,
+                false,
+                true,
+                Some(t!("source_app_no_download").into()),
+            ));
+            SourceList {
+                name: "Harbour Labs and Friends — Community App Collection".into(),
+                apps,
+                ..Default::default()
+            }
+        }
+        _ => SourceList {
+            name: "Harbour Labs".into(),
+            apps,
+            ..Default::default()
+        },
     }
 }
 

@@ -610,12 +610,16 @@ impl PackageScreen {
     fn github_row(&self, look: Look) -> Option<Element<'static, Message>> {
         let made_up = || {
             option_env!("SIDELIGHT_TEST_SWITCHES")?;
-            let on = match std::env::var("SIDELIGHT_PREVIEW_GITHUB").ok()?.as_str() {
-                "row" => true,
+            let state = std::env::var("SIDELIGHT_PREVIEW_GITHUB").ok()?;
+            let on = match state.as_str() {
+                "row" | "source-row" => true,
                 "rowoff" => false,
                 _ => return None,
             };
-            let said = "example/PixelArcade · PixelArcade.ipa".to_string();
+            let said = match state.as_str() {
+                "source-row" => "Pixel Arcade · apps.harbourlabs.dev".to_string(),
+                _ => "example/PixelArcade · PixelArcade.ipa".to_string(),
+            };
             Some(GitHubRow {
                 setup: None,
                 said,
@@ -623,9 +627,19 @@ impl PackageScreen {
             })
         };
         let row = self.github.clone().or_else(made_up)?;
+        // A source's row names it (look only for now: the made-up one).
+        let source = std::env::var("SIDELIGHT_PREVIEW_GITHUB").is_ok_and(|s| s == "source-row")
+            && option_env!("SIDELIGHT_TEST_SWITCHES").is_some();
+        let named = match source {
+            true => t!(
+                "source_row",
+                source = super::link_source::short_name("Harbour Labs")
+            ),
+            false => t!("github_row"),
+        };
         Some(setting(
             look,
-            t!("github_row"),
+            named,
             Some(row.said),
             switch(look, row.on, Message::FollowGitHub),
         ))

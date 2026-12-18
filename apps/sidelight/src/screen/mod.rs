@@ -29,6 +29,7 @@ pub(crate) mod github_link;
 mod guide;
 mod install_flow;
 mod kept_apps;
+pub(crate) mod link_source;
 mod package;
 pub(crate) use package::icon_png;
 mod parts;
