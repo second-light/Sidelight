@@ -228,7 +228,7 @@ impl LinkBox {
                 file_name: file.name.clone(),
                 sha256: file.file.key(),
                 checksummed: file.file.sha256.is_some(),
-                use_tests: app.tests_only() || release.test,
+                use_tests: app.tests_only(self.apple_tv) || release.test,
                 os_version: self.os_version.clone().unwrap_or_default(),
             });
         }

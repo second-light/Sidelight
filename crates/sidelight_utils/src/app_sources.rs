@@ -246,7 +246,12 @@ pub fn read_source(answer: &[u8]) -> Result<Source, SourceError> {
         });
     }
     Ok(Source {
-        name: text(&root["name"]).unwrap_or_default(),
+        // Shown in notices and saved with each app followed: no more than 80 characters.
+        name: text(&root["name"])
+            .unwrap_or_default()
+            .chars()
+            .take(80)
+            .collect(),
         website: text(&root["website"]).filter(|w| w.starts_with("https://")),
         apps,
     })
@@ -365,9 +370,17 @@ fn read_version(v: &Value, test: bool) -> Option<SourceVersion> {
 }
 
 impl SourceApp {
-    /// The app comes only as test versions.
-    pub fn tests_only(&self) -> bool {
-        self.versions.iter().all(|v| v.test)
+    /// The app comes only as test versions for this kind of device.
+    pub fn tests_only(&self, apple_tv: bool) -> bool {
+        let fits = |v: &&SourceVersion| match apple_tv {
+            true => v.apple_tv.is_some(),
+            false => v.iphone.is_some(),
+        };
+        // For this kind of device, when it has any; else for every kind.
+        match self.versions.iter().any(|v| fits(&v)) {
+            true => self.versions.iter().filter(fits).all(|v| v.test),
+            false => self.versions.iter().all(|v| v.test),
+        }
     }
 
     /// The newest version for the device (its iOS, when known): test versions only with `use_tests` or when the app
@@ -378,7 +391,7 @@ impl SourceApp {
         apple_tv: bool,
         use_tests: bool,
     ) -> Result<Choice<'s>, Unfit> {
-        let tests = use_tests || self.tests_only();
+        let tests = use_tests || self.tests_only(apple_tv);
         let offered = self.versions.iter().filter(|v| tests || !v.test);
         let file = |v: &'s SourceVersion| match apple_tv {
             true => v.apple_tv.as_deref(),
@@ -713,6 +726,27 @@ mod tests {
         ] {
             assert_eq!(link_kind(bad), Err(BadLink::NotALink), "{bad}");
         }
+    }
+
+    #[test]
+    fn test_versions_judged_for_the_device_they_are_for() {
+        let source = read_source(
+            &serde_json::to_vec(&json!({ "name": "S", "apps": [{ "bundleIdentifier": "a", "versions": [
+                { "version": "2.0", "isBeta": true, "platformURLs": [{ "platform": 1, "downloadURL": "https://x.io/tv.ipa" }] },
+                { "version": "1.0", "downloadURL": "https://x.io/a.ipa" }] }] }))
+            .unwrap(),
+        )
+        .unwrap();
+        let app = &source.apps[0];
+        assert!(app.tests_only(true) && !app.tests_only(false));
+        assert_eq!(
+            app.newest(None, true, false).unwrap().url,
+            "https://x.io/tv.ipa"
+        );
+        assert_eq!(
+            app.newest(None, false, false).unwrap().url,
+            "https://x.io/a.ipa"
+        );
     }
 
     #[test]
