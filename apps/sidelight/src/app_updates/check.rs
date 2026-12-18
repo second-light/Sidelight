@@ -9,7 +9,8 @@ use rust_i18n::t;
 use sidelight_store::{AppUpdates, FollowedApp, Waiting};
 use sidelight_utils::app_sources::{ReadError as SourceError, Source};
 use sidelight_utils::github_releases::{
-    Asset, Followed, GhRelease, Page, ReadError, Releases, followed_file, page_from_link, shape,
+    Asset, Followed, GhRelease, Page, ReadError, Releases, Verdict, followed_file, judge,
+    page_from_link, shape,
 };
 
 use super::{Line, Why};
@@ -243,9 +244,17 @@ async fn read_source<W: World>(
             .iter()
             .find(|a| a.bundle_id == app.original_id)
             .and_then(|a| a.newest(os, app.apple_tv, app.use_tests).ok());
+        let newer = newest.as_ref().is_some_and(|c| {
+            judge(&app.installed, &c.version.version, app.use_tests) == Verdict::Install
+        });
         let releases: Vec<GhRelease> = newest.map(|c| c.release()).into_iter().collect();
         let followed = match releases.first() {
-            // A checksum the source gave before and no longer gives: held.
+            // A checksum the source gave before and no longer gives: held, if it's newer than the copy installed.
+            Some(r) if app.checksummed && r.apps[0].file.sha256.is_none() && !newer => {
+                save(list, app, |a| a.checked_at = Some(Utc::now()));
+                state.lines.insert(app.id.clone(), settled(app, state));
+                continue;
+            }
             Some(r) if app.checksummed && r.apps[0].file.sha256.is_none() => Followed::Unchecked(r),
             Some(r) => Followed::File(r, &r.apps[0]),
             None => Followed::NoApp,
@@ -970,6 +979,23 @@ pub(crate) mod tests {
                 "noticed once"
             );
         }
+    }
+
+    #[test]
+    fn the_installed_version_losing_its_checksum_holds_nothing() {
+        let dir = scratch("source-sum-installed");
+        let (mut app, fake) = from_source(&[("1.2", None)]);
+        app.checksummed = true;
+        app.installed = sidelight_store::AppVersion {
+            short: "1.2".into(),
+            build: String::new(),
+        };
+        let list = list_with(&dir, vec![app]);
+        let mut state = after_first_minute();
+        run(look(&mut state, &fake, &list, &mut HashSet::new()));
+        assert_eq!(state.lines.get("s"), Some(&Line::UpToDate));
+        assert!(fake.notices.borrow().is_empty());
+        assert!(fake.fetched.borrow().is_empty());
     }
 
     #[test]
