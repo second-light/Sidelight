@@ -6,7 +6,8 @@ use std::cmp::Ordering;
 
 use serde_json::Value;
 
-use crate::github_releases::{AppVersion, compare, numbers};
+use crate::github_releases::{AppVersion, Page, compare, numbers, page_from_link};
+use crate::self_update::{Source as Place, web_client};
 
 /// The most a source's answer may be: the largest known (a mirror of thousands of versions) is about 10 MB.
 pub const LARGEST_SOURCE: usize = 20_000_000;
@@ -74,6 +75,93 @@ pub struct Choice<'a> {
     pub url: &'a str,
 }
 
+/// What a pasted link is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    GitHub(Page),
+    /// A source's address, `https://` added when typed without it.
+    Source(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BadLink {
+    NotALink,
+    /// Plain `http://`, which anyone on the way could change.
+    PlainHttp,
+}
+
+/// A made-up source or file served on this computer (tests) may use plain http.
+fn on_this_computer(url: &str) -> bool {
+    url.starts_with("http://127.0.0.1:")
+}
+
+/// Sorts a pasted link: a GitHub page (`github.com/<owner>/<name>`, or `<owner>/<name>` alone), or any other
+/// address, which is read as a source.
+pub fn link_kind(typed: &str) -> Result<Link, BadLink> {
+    let typed = typed.trim();
+    if typed.is_empty() || typed.contains(char::is_whitespace) {
+        return Err(BadLink::NotALink);
+    }
+    let lower = typed.to_ascii_lowercase();
+    if lower.starts_with("http://") && !on_this_computer(&lower) {
+        return Err(BadLink::PlainHttp);
+    }
+    let bare = ["https://", "http://"]
+        .iter()
+        .find_map(|s| typed.get(s.len()..).filter(|_| lower.starts_with(s)));
+    let rest = bare.unwrap_or(typed);
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    if host == "github.com" || (bare.is_none() && !host.contains('.')) {
+        return page_from_link(typed)
+            .map(Link::GitHub)
+            .ok_or(BadLink::NotALink);
+    }
+    if !host.contains('.') && !on_this_computer(&lower) {
+        return Err(BadLink::NotALink);
+    }
+    Ok(Link::Source(match bare {
+        Some(_) => typed.into(),
+        None => format!("https://{typed}"),
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadError {
+    NotFound,
+    /// Not reached, or it answered with an error.
+    Unreachable(String),
+    Source(SourceError),
+}
+
+/// Fetches and reads the source at `url`.
+pub async fn fetch_source(url: &str) -> Result<Source, ReadError> {
+    let place = Place {
+        latest: url.into(),
+        downloads: url.into(),
+    };
+    let unreachable = |e: reqwest::Error| ReadError::Unreachable(e.without_url().to_string());
+    let client = web_client(&place).map_err(unreachable)?;
+    let mut response = client.get(url).send().await.map_err(unreachable)?;
+    match response.status().as_u16() {
+        200..=299 => {}
+        404 | 410 => return Err(ReadError::NotFound),
+        status => return Err(ReadError::Unreachable(format!("it answered {status}"))),
+    }
+    let mut answer = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+        if answer.len() + chunk.len() > LARGEST_SOURCE {
+            return Err(ReadError::Source(SourceError::TooBig));
+        }
+        answer.extend_from_slice(&chunk);
+    }
+    read_source(&answer).map_err(ReadError::Source)
+}
+
 /// A source's answer read; anything that isn't one is `NotASource`.
 pub fn read_source(answer: &[u8]) -> Result<Source, SourceError> {
     if answer.len() > LARGEST_SOURCE {
@@ -132,7 +220,9 @@ fn sha256(v: &Value) -> Option<[u8; 32]> {
 /// A file address Sidelight will download: `https`, and not a page on Patreon (where only supporters get it).
 fn download(v: &Value) -> Option<String> {
     let url = text(v)?;
-    let rest = url.strip_prefix("https://")?;
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| on_this_computer(&url).then_some(&url[7..]))?;
     let host = rest
         .split(['/', '?', '#'])
         .next()
@@ -493,6 +583,73 @@ mod tests {
             "entries without a bundle ID are passed over"
         );
         assert!(odd.apps[0].versions.is_empty());
+    }
+
+    #[test]
+    fn links_sorted() {
+        let github = |o: &str, n: &str| {
+            Ok(Link::GitHub(Page {
+                owner: o.into(),
+                name: n.into(),
+            }))
+        };
+        assert_eq!(
+            link_kind("https://github.com/SideStore/SideStore/releases"),
+            github("SideStore", "SideStore")
+        );
+        assert_eq!(link_kind(" www.github.com/o/n "), github("o", "n"));
+        assert_eq!(
+            link_kind("LiveContainer/LiveContainer"),
+            github("LiveContainer", "LiveContainer")
+        );
+        let source = |u: &str| Ok(Link::Source(u.into()));
+        assert_eq!(
+            link_kind("https://cdn.altstore.io/file/altstore/apps.json"),
+            source("https://cdn.altstore.io/file/altstore/apps.json")
+        );
+        assert_eq!(
+            link_kind("apps.sidestore.io"),
+            source("https://apps.sidestore.io")
+        );
+        let raw = "https://raw.githubusercontent.com/o/n/main/source.json";
+        assert_eq!(link_kind(raw), source(raw), "a file on GitHub is a source");
+        assert_eq!(
+            link_kind("http://apps.example.com/s.json"),
+            Err(BadLink::PlainHttp)
+        );
+        assert_eq!(
+            link_kind("http://127.0.0.1:8123/s.json"),
+            source("http://127.0.0.1:8123/s.json")
+        );
+        for bad in [
+            "",
+            "two words",
+            "https://github.com/only-owner",
+            "hello",
+            "https://localhost/s.json",
+        ] {
+            assert_eq!(link_kind(bad), Err(BadLink::NotALink), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_source_fetched_or_refused() {
+        use crate::test_web::{answer, serve_once};
+        let body = serde_json::to_vec(
+            &json!({ "name": "S", "apps": [{ "bundleIdentifier": "a", "versions": [
+            { "version": "1.0", "downloadURL": "https://x.io/a.ipa" }] }] }),
+        )
+        .unwrap();
+        let url = serve_once(answer("200 OK", Some(body.len()), &body)).await;
+        assert_eq!(fetch_source(&url).await.unwrap().apps.len(), 1);
+        let url = serve_once(answer("404 Not Found", Some(0), b"")).await;
+        assert_eq!(fetch_source(&url).await, Err(ReadError::NotFound));
+        let page = b"<html>not a source</html>";
+        let url = serve_once(answer("200 OK", Some(page.len()), page)).await;
+        assert_eq!(
+            fetch_source(&url).await,
+            Err(ReadError::Source(SourceError::NotASource))
+        );
     }
 
     /// Real sources saved on this computer (SIDELIGHT_SOURCES_DIR, a folder of their JSON) all read, with apps.
