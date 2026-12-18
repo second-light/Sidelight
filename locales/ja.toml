@@ -574,5 +574,5 @@ sidestore_step_trust = "「設定」›「一般」›「VPNとデバイス管�
 sidestore_step_developer = "「設定」›「プライバシーとセキュリティ」›「デベロッパモード」をオンにします。%{device}が再起動します。"
 sidestore_step_wireguard = "App StoreからWireGuardを入手：%{device}のカメラでこのコードを読み取ります。"
 sidestore_step_vpn = "SideStoreのSettings › User CustomizationsでExport WireGuard Configをタップし、WireGuardに追加してオンにします。次にEMProxy (WireGuard) Serverをオンにし、SideStoreを開き直してSettings › Developer Options › Start EMProxyをタップします。"
-sidestore_step_sign_in = "同じApple IDでSideStoreにサインインし、My AppsでSideStoreの横の7 DAYSをタップします。"
+sidestore_step_sign_in = "同じApple IDでSideStoreにサインインし、My AppsでSideStoreの横の7 DAYSをタップします。"
 sidestore_guide = "SideStore公式ガイド"

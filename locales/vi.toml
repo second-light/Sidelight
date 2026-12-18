@@ -574,5 +574,5 @@ sidestore_step_trust = "Trong Cài đặt › Cài đặt chung › Quản lý V
 sidestore_step_developer = "Bật Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển. %{device} sẽ khởi động lại."
 sidestore_step_wireguard = "Tải WireGuard từ App Store: quét mã này bằng camera của %{device}."
 sidestore_step_vpn = "Trong SideStore, Settings › User Customizations: chạm Export WireGuard Config, thêm vào WireGuard và bật lên. Sau đó bật EMProxy (WireGuard) Server, mở lại SideStore và chạm Settings › Developer Options › Start EMProxy."
-sidestore_step_sign_in = "Đăng nhập SideStore bằng cùng Apple ID, rồi trong My Apps chạm 7 DAYS cạnh SideStore."
+sidestore_step_sign_in = "Đăng nhập SideStore bằng cùng Apple ID, rồi trong My Apps chạm 7 DAYS cạnh SideStore."
 sidestore_guide = "Hướng dẫn của SideStore"

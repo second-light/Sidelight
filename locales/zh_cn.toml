@@ -574,5 +574,5 @@ sidestore_step_trust = "在“设置”›“通用”›“VPN与设备管理�
 sidestore_step_developer = "打开“设置”›“隐私与安全性”›“开发者模式”。%{device} 会重新启动。"
 sidestore_step_wireguard = "从 App Store 获取 WireGuard：用 %{device} 的相机扫描此码。"
 sidestore_step_vpn = "在 SideStore 的 Settings › User Customizations 中轻点 Export WireGuard Config，把它添加到 WireGuard 并打开。然后打开 EMProxy (WireGuard) Server，重新打开 SideStore，并轻点 Settings › Developer Options › Start EMProxy。"
-sidestore_step_sign_in = "用同一个 Apple ID 登录 SideStore，然后在 My Apps 中轻点 SideStore 旁的 7 DAYS。"
+sidestore_step_sign_in = "用同一个 Apple ID 登录 SideStore，然后在 My Apps 中轻点 SideStore 旁的 7 DAYS。"
 sidestore_guide = "SideStore 官方指南"

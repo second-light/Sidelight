@@ -574,5 +574,5 @@ sidestore_step_trust = "Kohdassa Asetukset › Yleiset › VPN ja laitehallinta 
 sidestore_step_developer = "Laita päälle Asetukset › Tietosuoja ja suojaus › Kehittäjätila. %{device} käynnistyy uudelleen."
 sidestore_step_wireguard = "Hae WireGuard App Storesta: skannaa tämä koodi laitteen %{device} kameralla."
 sidestore_step_vpn = "SideStoressa Settings › User Customizations: napauta Export WireGuard Config, lisää se WireGuardiin ja laita päälle. Laita sitten päälle EMProxy (WireGuard) Server, avaa SideStore uudelleen ja napauta Settings › Developer Options › Start EMProxy."
-sidestore_step_sign_in = "Kirjaudu SideStoreen samalla Apple ID:llä ja napauta sitten My Apps -kohdassa 7 DAYS SideStoren vieressä."
+sidestore_step_sign_in = "Kirjaudu SideStoreen samalla Apple ID:llä ja napauta sitten My Apps -kohdassa 7 DAYS SideStoren vieressä."
 sidestore_guide = "SideStoren oma ohje"
