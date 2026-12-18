@@ -20,6 +20,8 @@ pub(crate) const FIRST_LOOK: Duration = Duration::from_secs(60);
 const EVERY: chrono::TimeDelta = chrono::TimeDelta::hours(6);
 /// A page is never asked twice within this, Check Now included.
 const PAGE_GAP: Duration = Duration::from_secs(10 * 60);
+/// Check Now asks a source (no GitHub limit to keep) again after this.
+const SOURCE_GAP: Duration = Duration::from_secs(60);
 
 /// Why a new file wasn't taken.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,7 +86,7 @@ impl State {
 }
 
 /// Whether `app`'s page is due: a minute after start, then every 6 hours, Check Now at once, but never within 10
-/// minutes of the page's last request.
+/// minutes of the page's last request (a minute, for Check Now on a source with nothing waiting).
 pub(crate) fn due(
     app: &FollowedApp,
     now: DateTime<Utc>,
@@ -92,7 +94,11 @@ pub(crate) fn due(
     asked: Option<Instant>,
     now_marked: bool,
 ) -> bool {
-    if asked.is_some_and(|at| at.elapsed() < PAGE_GAP) {
+    let gap = match now_marked && !app.source.is_empty() && app.waiting.is_none() {
+        true => SOURCE_GAP,
+        false => PAGE_GAP,
+    };
+    if asked.is_some_and(|at| at.elapsed() < gap) {
         return false;
     }
     if now_marked {
@@ -665,6 +671,40 @@ pub(crate) mod tests {
             asked,
             true
         ));
+    }
+
+    #[test]
+    fn check_now_asks_a_source_again_after_a_minute() {
+        let (source, _) = from_source(&[]);
+        let started = Instant::now() - FIRST_LOOK;
+        let asked = Some(Instant::now() - Duration::from_secs(90));
+        assert!(due(&source, Utc::now(), started, asked, true));
+        assert!(
+            !due(&source, Utc::now(), started, asked, false),
+            "only for Check Now"
+        );
+        let page = followed("a", "U");
+        assert!(
+            !due(&page, Utc::now(), started, asked, true),
+            "GitHub pages keep 10 minutes"
+        );
+        let just = Some(Instant::now() - Duration::from_secs(20));
+        assert!(!due(&source, Utc::now(), started, just, true));
+        let mut waiting = source.clone();
+        waiting.waiting = Some(Waiting {
+            file: "bb.ipa".into(),
+            sha256: "bb".repeat(32),
+            tag: "1.1".into(),
+            date: "2026-12-16".into(),
+            version: sidelight_store::AppVersion {
+                short: "1.1".into(),
+                build: "2".into(),
+            },
+        });
+        assert!(
+            !due(&waiting, Utc::now(), started, asked, true),
+            "an update already waiting only needs installing"
+        );
     }
 
     #[test]
