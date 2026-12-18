@@ -369,6 +369,53 @@ fn a_failed_download_changes_nothing() {
     assert!(copy.place.is_dir());
 }
 
+#[test]
+fn sidelight_s_own_file_without_a_checksum_is_never_taken() {
+    for kind in [Kind::Mac, Kind::WindowsInstalled, Kind::WindowsPortable] {
+        let mut one = file(kind.file_name(), "v1.1.0");
+        one["digest"] = json!(null);
+        let answer = release("v1.1.0", json!([one]));
+        assert!(newer(&answer, "1.0.0", kind, &Source::github()).is_err());
+        let offered = newer(
+            &release("v1.1.0", every_file("v1.1.0")),
+            "1.0.0",
+            kind,
+            &Source::github(),
+        );
+        assert!(offered.unwrap().unwrap().file.sha256.is_some());
+
+        let scratch = Scratch::new();
+        let copy = ThisCopy {
+            kind,
+            place: scratch.0.join("Sidelight"),
+        };
+        let release = Release {
+            version: "9.0.0".into(),
+            file: Download {
+                url: "http://127.0.0.1:1/download/x".into(),
+                size: 5_000_000,
+                sha256: None,
+            },
+            summary: Summary::default(),
+        };
+        let mut steps = Vec::new();
+        let refused = update(
+            &Source::local("http://127.0.0.1:1"),
+            &release,
+            &copy,
+            |step| steps.push(step),
+            &AtomicBool::new(true),
+            || panic!("nothing is changed"),
+            "",
+        );
+        assert!(
+            matches!(refused, Err(UpdateError::WrongChecksum)),
+            "{refused:?}"
+        );
+        assert!(steps.is_empty(), "nothing is downloaded");
+    }
+}
+
 // ---- The portable copy, swapped beside itself.
 
 const FOLDER: &str = "Sidelight-windows-x86_64-portable";
