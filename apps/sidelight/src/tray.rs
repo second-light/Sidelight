@@ -25,8 +25,24 @@ pub enum TrayAction {
     RefreshApp { udid: String, app_path: String },
     ForgetApp { udid: String, app_path: String },
     CheckNow { id: String },
-    OpenPage { page: String },
+    OpenPage { url: String },
     StopUpdating { id: String },
+}
+
+/// The page line's address (a website only if it's one) and words.
+fn page_of(app: &FollowedApp) -> (String, String) {
+    if app.source.is_empty() {
+        return (
+            format!("https://github.com/{}", app.page),
+            t!("tray_open_page").into(),
+        );
+    }
+    let web = |u: &&String| u.starts_with("https://") || u.starts_with("http://");
+    let url = Some(&app.source_website)
+        .filter(web)
+        .cloned()
+        .unwrap_or_else(|| format!("https://{}", crate::screen::link_source::host(&app.source)));
+    (url, t!("tray_open_website").into())
 }
 
 pub(crate) struct Tray {
@@ -205,10 +221,9 @@ impl Lines {
                     let check = TrayAction::CheckNow { id: id.clone() };
                     let check =
                         making.item(&format!("check-now {id}"), &t!("tray_check_now"), check);
-                    let page = TrayAction::OpenPage {
-                        page: app.page.clone(),
-                    };
-                    let page = making.item(&format!("open-page {id}"), &t!("tray_open_page"), page);
+                    let (url, words) = page_of(app);
+                    let page = TrayAction::OpenPage { url };
+                    let page = making.item(&format!("open-page {id}"), &words, page);
                     let stop = TrayAction::StopUpdating { id: id.clone() };
                     let stop = making.item(
                         &format!("stop-updating {id}"),

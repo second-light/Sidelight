@@ -59,6 +59,12 @@ pub fn short_name(name: &str) -> String {
     }
 }
 
+/// An address's host, as a source's row names it.
+pub fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?', '#', ':']).next().unwrap_or(rest)
+}
+
 impl SourceList {
     /// The apps the search lets through, with their place in the source.
     pub fn shown(&self) -> Vec<(usize, &Listed)> {
@@ -157,7 +163,8 @@ fn entry<'a>(look: Look, app: &'a Listed, on: bool, i: usize, icons: bool) -> El
         lined(words(below, appearance::TEXT_HELP, look.dim)),
     ]
     .spacing(2);
-    let size = (app.unfit.is_none()).then(|| words(mb(app.size), appearance::TEXT_HELP, look.dim));
+    let size = (app.unfit.is_none() && app.size > 0)
+        .then(|| words(mb(app.size), appearance::TEXT_HELP, look.dim));
     let alpha = if app.unfit.is_some() { 0.45 } else { 1.0 };
     let icon = icons.then(|| super::package::icon_picture(look, app.icon.clone(), 32.0, alpha));
     let line = row![radio(look, on && app.unfit.is_none())]

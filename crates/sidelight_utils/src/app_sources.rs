@@ -168,6 +168,12 @@ pub enum ReadError {
 
 /// Fetches and reads the source at `url`.
 pub async fn fetch_source(url: &str) -> Result<Source, ReadError> {
+    let answer = fetch_small(url, LARGEST_SOURCE).await?;
+    read_source(&answer).map_err(ReadError::Source)
+}
+
+/// Fetches what's at `url` (https only), if it's no more than `most` bytes.
+pub async fn fetch_small(url: &str, most: usize) -> Result<Vec<u8>, ReadError> {
     let place = Place {
         latest: url.into(),
         downloads: url.into(),
@@ -182,12 +188,12 @@ pub async fn fetch_source(url: &str) -> Result<Source, ReadError> {
     }
     let mut answer = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
-        if answer.len() + chunk.len() > LARGEST_SOURCE {
+        if answer.len() + chunk.len() > most {
             return Err(ReadError::Source(SourceError::TooBig));
         }
         answer.extend_from_slice(&chunk);
     }
-    read_source(&answer).map_err(ReadError::Source)
+    Ok(answer)
 }
 
 /// A source's answer read; anything that isn't one is `NotASource`.

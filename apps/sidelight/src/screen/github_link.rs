@@ -9,12 +9,15 @@ use std::time::SystemTime;
 use iced::widget::{Column, Space, button, column, container, row};
 use iced::{Center, Element, Fill, Padding, padding};
 use rust_i18n::t;
-use sidelight_utils::Package;
+use sidelight_utils::app_sources::{
+    BadLink, Choice, Link, ReadError as SourceError, Source, SourceApp, Unfit, link_kind,
+};
 use sidelight_utils::github_releases::{
     Asset, GhRelease, Offer, Page, ReadError, Releases, first_choice, offer, page_from_link,
     release_title,
 };
 use sidelight_utils::self_update::Download;
+use sidelight_utils::{Package, PlistInfoTrait};
 
 use super::link_source::{Listed, SourceList};
 use super::parts::{self, at_start, choices, help, labelled, lined, text_field, words};
@@ -25,6 +28,10 @@ pub enum Message {
     Typed(String),
     Next,
     Read(Result<Releases, ReadError>),
+    /// A source read, with the device's system version if known.
+    SourceRead(Result<Source, SourceError>, Option<String>),
+    /// An app's icon fetched: the source's address, the app's place in it.
+    Icon(String, usize, iced::widget::image::Handle),
     Chosen(usize),
     /// Typed in a source's search.
     Search(String),
@@ -51,6 +58,14 @@ pub enum Action {
     Nothing,
     /// Ask GitHub for the page's releases: `Message::Read`.
     Read(Page),
+    /// Read the source at this address, and ask the device its system version: `Message::SourceRead`.
+    ReadSource(String),
+    /// Fetch these icons (each app's place, its icon's address) while `going` holds: `Message::Icon` for each.
+    Icons {
+        source: String,
+        icons: Vec<(usize, String)>,
+        going: Arc<AtomicBool>,
+    },
     /// Download the file into the downloads folder: `Message::Done` as it goes, then `Message::Downloaded`.
     Download {
         file: Download,
@@ -64,16 +79,30 @@ pub enum Action {
     Close,
 }
 
+/// Where an app's updates come from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Origin {
+    Page(Page),
+    Source {
+        url: String,
+        name: String,
+        website: String,
+    },
+}
+
 /// What an app installed from a link follows, handed to the install page with the app.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FollowSetup {
-    pub page: Page,
+    pub from: Origin,
     pub tag: String,
     /// The release's day, year first.
     pub date: String,
     pub file_name: String,
     pub sha256: [u8; 32],
+    /// The file came with a checksum.
+    pub checksummed: bool,
     pub use_tests: bool,
+    pub os_version: String,
 }
 
 #[derive(Debug, Clone)]
@@ -83,8 +112,13 @@ pub struct LinkBox {
     pub refusal: Option<String>,
     page: Option<Page>,
     releases: Vec<GhRelease>,
-    /// A source pasted in place of a GitHub page, once read.
+    /// A source pasted in place of a GitHub page: its address, then what it lists, as read and as shown.
+    source_url: Option<String>,
+    read_source: Option<Source>,
     source: Option<SourceList>,
+    /// The chosen device's system version, if it gave it.
+    os_version: Option<String>,
+    icons_going: Arc<AtomicBool>,
     pub chosen: usize,
     pub use_tests: bool,
     /// The chosen device is an Apple TV: its file is chosen first.
@@ -143,7 +177,11 @@ impl LinkBox {
             refusal: None,
             page: None,
             releases: Vec::new(),
+            source_url: None,
+            read_source: None,
             source: None,
+            os_version: None,
+            icons_going: Arc::new(AtomicBool::new(false)),
             chosen: 0,
             use_tests: false,
             apple_tv,
@@ -173,17 +211,48 @@ impl LinkBox {
 
     /// What the app follows once installed: the page, and the file picked from the release offered.
     pub fn setup(&self) -> Option<FollowSetup> {
+        if let Some((app, choice)) = self.source_choice() {
+            let url = self.source_url.clone()?;
+            let source = self.read_source.as_ref()?;
+            let release = choice.release();
+            let file = &release.apps[0];
+            return Some(FollowSetup {
+                from: Origin::Source {
+                    name: source_name(source, &url),
+                    website: source.website.clone().unwrap_or_default(),
+                    url,
+                },
+                tag: release.tag.clone(),
+                date: release.published.clone(),
+                file_name: file.name.clone(),
+                sha256: file.file.key(),
+                checksummed: file.file.sha256.is_some(),
+                use_tests: app.tests_only() || release.test,
+                os_version: self.os_version.clone().unwrap_or_default(),
+            });
+        }
         let offered = self.offered()?;
         let asset = offered.release.apps.get(self.chosen)?;
         Some(FollowSetup {
-            page: self.page.clone()?,
+            from: Origin::Page(self.page.clone()?),
             tag: offered.release.tag.clone(),
             date: offered.release.published.clone(),
             file_name: asset.name.clone(),
             sha256: asset.file.key(),
+            checksummed: true,
             // A page with its app only in test versions is followed in them.
             use_tests: self.use_tests || self.tests_only(),
+            os_version: String::new(),
         })
+    }
+
+    /// The chosen app of a source, and its newest version for the device.
+    fn source_choice(&self) -> Option<(&SourceApp, Choice<'_>)> {
+        let app = self.read_source.as_ref()?.apps.get(self.chosen)?;
+        let choice = app
+            .newest(self.os_version.as_deref(), self.apple_tv, false)
+            .ok()?;
+        Some((app, choice))
     }
 
     /// The box's next step; `free_space` is the room on this computer, asked only before a download.
@@ -193,19 +262,41 @@ impl LinkBox {
                 self.typed = typed;
                 self.refusal = None;
             }
-            Message::Next if self.stage == Stage::Enter => match page_from_link(&self.typed) {
-                Some(page) => {
+            Message::Next if self.stage == Stage::Enter => match link_kind(&self.typed) {
+                Ok(Link::GitHub(page)) => {
                     self.stage = Stage::Reading;
                     self.page = Some(page.clone());
                     return Action::Read(page);
                 }
-                None => self.refusal = Some(t!("github_refused_not_github").into()),
+                Ok(Link::Source(url)) => {
+                    self.stage = Stage::Reading;
+                    self.source_url = Some(url.clone());
+                    return Action::ReadSource(url);
+                }
+                Err(BadLink::PlainHttp) => self.refusal = Some(t!("source_refused_http").into()),
+                Err(BadLink::NotALink) => {
+                    self.refusal = Some(t!("github_refused_not_github").into())
+                }
             },
             Message::Next if self.stage == Stage::Pick => match &mut self.source {
-                // The one warning for an app with no checksum, then on (the download comes with the reader).
+                // An app that can go on: the one warning for no checksum, then its download.
                 Some(source) => {
-                    let unchecked = source.apps.get(self.chosen).is_some_and(|a| !a.checksum);
-                    source.warned = unchecked && !source.warned;
+                    let Some(app) = source.apps.get(self.chosen).filter(|a| a.unfit.is_none())
+                    else {
+                        return Action::Nothing;
+                    };
+                    if !app.checksum && !source.warned {
+                        source.warned = true;
+                        return Action::Nothing;
+                    }
+                    let Some(file) = self
+                        .source_choice()
+                        .map(|(_, c)| c.release().apps.remove(0))
+                    else {
+                        return Action::Nothing;
+                    };
+                    self.icons_going.store(false, Ordering::Relaxed);
+                    return self.start(file, free_space);
                 }
                 None => return self.download(free_space),
             },
@@ -218,6 +309,20 @@ impl LinkBox {
             Message::Read(Err(why)) => {
                 self.stage = Stage::Enter;
                 self.refusal = Some(refusal(&why));
+            }
+            Message::SourceRead(Ok(source), os) => {
+                self.os_version = os;
+                return self.source_read(source);
+            }
+            Message::SourceRead(Err(why), _) => {
+                self.stage = Stage::Enter;
+                self.refusal = Some(source_refusal(&why));
+            }
+            Message::Icon(url, i, icon) => {
+                let listed = self.source.as_mut().and_then(|s| s.apps.get_mut(i));
+                if let Some(app) = listed.filter(|_| self.source_url.as_ref() == Some(&url)) {
+                    app.icon = Some(icon);
+                }
             }
             Message::Chosen(i) => {
                 self.chosen = i;
@@ -245,10 +350,20 @@ impl LinkBox {
                 self.stage = Stage::Pick;
                 self.refusal = Some(why);
             }
-            Message::Opened(Ok(app)) => match self.setup() {
-                Some(setup) => return Action::Open(app, setup),
-                None => return Action::Close,
-            },
+            Message::Opened(Ok(app)) => {
+                // A source's file must be the app it lists.
+                let listed = self.source_choice().map(|(a, _)| a.bundle_id.clone());
+                if listed.is_some() && app.get_bundle_identifier() != listed {
+                    self.stage = Stage::Pick;
+                    let name = self.source.as_ref().map_or("", |s| s.name.as_str());
+                    self.refusal = Some(t!("source_refused_other_app", source = name).into());
+                    return Action::Nothing;
+                }
+                match self.setup() {
+                    Some(setup) => return Action::Open(app, setup),
+                    None => return Action::Close,
+                }
+            }
             Message::Opened(Err(why)) => {
                 log::warn!("A download from GitHub didn't open as an app: {why}");
                 self.stage = Stage::Pick;
@@ -256,6 +371,7 @@ impl LinkBox {
             }
             Message::Cancel => {
                 self.going.store(false, Ordering::Relaxed);
+                self.icons_going.store(false, Ordering::Relaxed);
                 return Action::Close;
             }
         }
@@ -289,6 +405,10 @@ impl LinkBox {
         let Some(asset) = self.files().get(self.chosen).cloned() else {
             return Action::Nothing;
         };
+        self.start(asset, free_space)
+    }
+
+    fn start(&mut self, asset: Asset, free_space: impl Fn() -> Option<u64>) -> Action {
         let needed = asset.file.size.saturating_mul(2);
         if free_space().is_some_and(|free| free < needed) {
             self.refusal = Some(t!("github_refused_no_room", size = mb(needed)).into());
@@ -310,6 +430,49 @@ impl LinkBox {
             file: asset.file,
             ending,
             going: self.going.clone(),
+        }
+    }
+
+    /// The source is in: refused, or its apps listed (each as its newest version for the device) and their icons
+    /// asked for.
+    fn source_read(&mut self, source: Source) -> Action {
+        self.stage = Stage::Enter;
+        let Some(url) = self.source_url.clone() else {
+            return Action::Nothing;
+        };
+        if source.apps.is_empty() {
+            self.refusal = Some(t!("source_refused_empty").into());
+            return Action::Nothing;
+        }
+        let os = self.os_version.as_deref();
+        let apps: Vec<Listed> = source
+            .apps
+            .iter()
+            .map(|app| listed(app, os, self.apple_tv))
+            .collect();
+        self.chosen = apps.iter().position(|a| a.unfit.is_none()).unwrap_or(0);
+        let icons: Vec<(usize, String)> = source
+            .apps
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| Some((i, a.icon.clone()?)))
+            .collect();
+        self.source = Some(SourceList {
+            name: source_name(&source, &url),
+            apps,
+            icons: !icons.is_empty(),
+            ..Default::default()
+        });
+        self.read_source = Some(source);
+        self.stage = Stage::Pick;
+        self.icons_going = Arc::new(AtomicBool::new(true));
+        match icons.is_empty() {
+            true => Action::Nothing,
+            false => Action::Icons {
+                source: url,
+                icons,
+                going: self.icons_going.clone(),
+            },
         }
     }
 
@@ -426,16 +589,37 @@ impl LinkBox {
                 (t!("github_box_next").to_string(), Some(Message::Next))
             }
             Stage::Downloading { done, total } => {
-                let offered = self.offered();
-                let release = offered.as_ref().map(|o| self.release_line(o.release));
+                let (release, name) = match self.source_choice() {
+                    Some((app, choice)) => {
+                        let release = choice.release();
+                        let titled = format!("{} {}", app.name, release.tag);
+                        let line = match release.published.is_empty() {
+                            true => titled,
+                            false => t!(
+                                "github_box_release",
+                                name = titled,
+                                date = day(&release.published)
+                            )
+                            .into(),
+                        };
+                        (Some(line), Some(release.apps[0].name.clone()))
+                    }
+                    None => (
+                        self.offered().map(|o| self.release_line(o.release)),
+                        self.files().get(self.chosen).map(|f| f.name.clone()),
+                    ),
+                };
                 top = top.push(said(release.unwrap_or_default()));
-                let name = self.files().get(self.chosen).map(|f| f.name.clone());
                 let going = column![
                     row![
                         lined(words(name.unwrap_or_default(), appearance::TEXT, look.text))
                             .font(INTER_MEDIUM),
                         words(
-                            t!("github_box_of", done = mb(*done), total = mb(*total)),
+                            match total {
+                                0 => mb(*done),
+                                _ => t!("github_box_of", done = mb(*done), total = mb(*total))
+                                    .into(),
+                            },
                             appearance::TEXT_HELP,
                             look.dim
                         ),
@@ -596,6 +780,53 @@ impl LinkBox {
             _ => return None,
         }
         Some(b)
+    }
+}
+
+/// A source's name as the box shows it: its own, or else its address's host.
+fn source_name(source: &Source, url: &str) -> String {
+    match source.name.trim() {
+        "" => super::link_source::host(url).into(),
+        name => name.into(),
+    }
+}
+
+/// What the box says when a source can't be read.
+fn source_refusal(why: &SourceError) -> String {
+    match why {
+        SourceError::NotFound => t!("source_refused_not_found"),
+        SourceError::Unreachable(_) => t!("source_refused_unreachable"),
+        SourceError::Source(_) => t!("source_refused_not_source"),
+    }
+    .into()
+}
+
+/// A source's app as Which app? lists it: its newest version for the device, or why none can go on it.
+fn listed(app: &SourceApp, os: Option<&str>, apple_tv: bool) -> Listed {
+    let newest = app.newest(os, apple_tv, false);
+    let shown = newest
+        .as_ref()
+        .ok()
+        .map(|c| c.version)
+        .or(app.versions.first());
+    Listed {
+        name: app.name.clone(),
+        developer: app.developer.clone(),
+        version: shown.map(|v| v.version.short.clone()).unwrap_or_default(),
+        size: shown.map_or(0, |v| v.size),
+        test: shown.is_some_and(|v| v.test),
+        checksum: shown.is_some_and(|v| v.sha256.is_some()),
+        unfit: newest.err().map(|why| {
+            match why {
+                Unfit::NeedsNewer(v) => t!("source_app_needs_ios", version = v),
+                Unfit::NeedsOlder(v) => t!("source_app_needs_older", version = v),
+                Unfit::OtherDevice if apple_tv => t!("source_app_iphone_only"),
+                Unfit::OtherDevice => t!("source_app_tv_only"),
+                Unfit::NoDownload => t!("source_app_no_download"),
+            }
+            .into()
+        }),
+        icon: None,
     }
 }
 
@@ -891,14 +1122,136 @@ mod tests {
 
     #[test]
     fn a_bad_link_is_refused_without_asking() {
-        let mut b = LinkBox::new(false, String::new());
-        b.update(Message::Typed("https://example.com/x".into()), PLENTY);
-        assert!(matches!(b.update(Message::Next, PLENTY), Action::Nothing));
-        assert_eq!(
-            b.refusal.as_deref(),
-            Some(&*t!("github_refused_not_github"))
+        for (typed, said) in [
+            ("hello", t!("github_refused_not_github")),
+            ("http://example.com/s.json", t!("source_refused_http")),
+        ] {
+            let mut b = LinkBox::new(false, String::new());
+            b.update(Message::Typed(typed.into()), PLENTY);
+            assert!(matches!(b.update(Message::Next, PLENTY), Action::Nothing));
+            assert_eq!(b.refusal.as_deref(), Some(&*said));
+            assert_eq!(b.stage, Stage::Enter);
+        }
+    }
+
+    /// A source with a fitting app with a checksum, one without, one for iOS 30 only, one for Apple TV only.
+    fn source_box(os: Option<&str>) -> (LinkBox, Action) {
+        let mut b = LinkBox::new(false, "apps.example.com/s.json".into());
+        let asked = b.update(Message::Next, PLENTY);
+        assert!(
+            matches!(asked, Action::ReadSource(ref u) if u == "https://apps.example.com/s.json")
         );
-        assert_eq!(b.stage, Stage::Enter);
+        let version = |v: &str, sum: bool, extra: serde_json::Value| {
+            let mut entry = serde_json::json!({ "version": v, "date": "2026-12-14", "size": 4_000_000,
+                "downloadURL": format!("https://apps.example.com/{v}.ipa") });
+            if sum {
+                entry["sha256"] = "cd".repeat(32).into();
+            }
+            for (k, x) in extra.as_object().unwrap() {
+                entry[k] = x.clone();
+            }
+            serde_json::json!([entry])
+        };
+        let answer = serde_json::json!({ "name": "Example Apps", "website": "https://example.com", "apps": [
+            { "name": "Later", "bundleIdentifier": "a.later", "iconURL": "https://i.example.com/l.png",
+              "versions": version("3.0", true, serde_json::json!({ "minOSVersion": "30.0" })) },
+            { "name": "Sure", "bundleIdentifier": "a.sure", "versions": version("1.0", true, serde_json::json!({})) },
+            { "name": "Bare", "bundleIdentifier": "a.bare", "iconURL": "https://i.example.com/b.png",
+              "versions": version("2.0", false, serde_json::json!({})) },
+            { "name": "Telly", "bundleIdentifier": "a.tv", "versions": [{ "version": "1.0",
+              "platformURLs": [{ "platform": 1, "downloadURL": "https://apps.example.com/tv.ipa" }] }] },
+        ]});
+        let source =
+            sidelight_utils::app_sources::read_source(&serde_json::to_vec(&answer).unwrap())
+                .unwrap();
+        let action = b.update(Message::SourceRead(Ok(source), os.map(Into::into)), PLENTY);
+        (b, action)
+    }
+
+    #[test]
+    fn a_source_lists_its_apps_and_asks_for_their_icons() {
+        let (b, action) = source_box(Some("26.2"));
+        assert_eq!(b.stage, Stage::Pick);
+        let Action::Icons { icons, source, .. } = action else {
+            panic!("{action:?}");
+        };
+        assert_eq!(source, "https://apps.example.com/s.json");
+        assert_eq!(icons.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 2]);
+        let list = b.source.as_ref().unwrap();
+        let unfit: Vec<_> = list.apps.iter().map(|a| a.unfit.clone()).collect();
+        assert_eq!(
+            unfit,
+            [
+                Some(t!("source_app_needs_ios", version = "30.0").into()),
+                None,
+                None,
+                Some(t!("source_app_tv_only").into())
+            ]
+        );
+        assert_eq!(b.chosen, 1, "the first app that can go on");
+        // Not knowing the device's version, none is refused for it.
+        assert_eq!(source_box(None).0.chosen, 0);
+    }
+
+    #[test]
+    fn a_source_s_app_without_a_checksum_warns_once_then_downloads() {
+        let (mut b, _) = source_box(Some("26.2"));
+        b.update(Message::Chosen(2), PLENTY);
+        assert!(matches!(b.update(Message::Next, PLENTY), Action::Nothing));
+        assert!(b.source.as_ref().unwrap().warned);
+        let Action::Download { file, ending, .. } = b.update(Message::Next, PLENTY) else {
+            panic!("Install Anyway downloads");
+        };
+        assert_eq!(
+            (file.url.as_str(), file.sha256, ending.as_str()),
+            ("https://apps.example.com/2.0.ipa", None, "ipa")
+        );
+        let setup = b.setup().unwrap();
+        assert_eq!(
+            setup.from,
+            Origin::Source {
+                url: "https://apps.example.com/s.json".into(),
+                name: "Example Apps".into(),
+                website: "https://example.com".into()
+            }
+        );
+        assert_eq!(
+            (
+                setup.tag.as_str(),
+                setup.checksummed,
+                setup.os_version.as_str()
+            ),
+            ("2.0", false, "26.2")
+        );
+    }
+
+    #[test]
+    fn a_source_s_app_with_a_checksum_downloads_at_once_and_one_that_cant_go_on_never() {
+        let (mut b, _) = source_box(Some("26.2"));
+        b.update(Message::Chosen(3), PLENTY);
+        assert!(matches!(b.update(Message::Next, PLENTY), Action::Nothing));
+        b.update(Message::Chosen(1), PLENTY);
+        let Action::Download { file, .. } = b.update(Message::Next, PLENTY) else {
+            panic!("downloads at once");
+        };
+        assert_eq!(file.sha256, Some([0xcd; 32]));
+        assert!(b.setup().unwrap().checksummed);
+    }
+
+    #[test]
+    fn icons_land_only_in_their_own_source() {
+        let (mut b, _) = source_box(Some("26.2"));
+        let icon = || iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]);
+        b.update(
+            Message::Icon("https://other.example/s.json".into(), 0, icon()),
+            PLENTY,
+        );
+        b.update(
+            Message::Icon("https://apps.example.com/s.json".into(), 2, icon()),
+            PLENTY,
+        );
+        let list = b.source.as_ref().unwrap();
+        assert!(list.apps[0].icon.is_none() && list.apps[2].icon.is_some());
     }
 
     #[test]
@@ -1036,7 +1389,7 @@ mod tests {
             matches!(b.update(Message::Downloaded(Ok(file.clone())), PLENTY), Action::OpenFile(f) if f == file)
         );
         let setup = b.setup().unwrap();
-        assert_eq!(setup.page.path(), "o/n");
+        assert_eq!(setup.from, Origin::Page(page_from_link("o/n").unwrap()));
         assert_eq!(
             (setup.tag.as_str(), setup.file_name.as_str()),
             ("3.3.0", "Provenance-3.3.0-tvOS.ipa")

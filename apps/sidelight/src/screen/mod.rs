@@ -766,8 +766,8 @@ impl Sidelight {
                         crate::app_updates::check_now([id]);
                         Task::none()
                     }
-                    TrayAction::OpenPage { page } => {
-                        let _ = open::that(format!("https://github.com/{page}"));
+                    TrayAction::OpenPage { url } => {
+                        let _ = open::that(url);
                         Task::none()
                     }
                     TrayAction::StopUpdating { id } => {
@@ -1013,6 +1013,27 @@ impl Sidelight {
                 move || async move { crate::app_updates::reader().releases(&page).await },
                 |read| Message::GitHubLink(Box::Read(read)),
             ),
+            Action::ReadSource(url) => {
+                // An iPhone or iPad gives its system version; an Apple TV or this Mac isn't asked.
+                let device = self.selected_device.clone();
+                let device = device.filter(|d| !d.is_mac && !d.apple_tv);
+                task(
+                    Threads::One,
+                    move || async move {
+                        let os = match device {
+                            Some(device) => device.os_version().await.ok(),
+                            None => None,
+                        };
+                        (sidelight_utils::app_sources::fetch_source(&url).await, os)
+                    },
+                    |(read, os)| Message::GitHubLink(Box::SourceRead(read, os)),
+                )
+            }
+            Action::Icons {
+                source,
+                icons,
+                going,
+            } => source_icons(source, icons, going),
             Action::Download {
                 file,
                 ending,
@@ -1556,6 +1577,43 @@ fn colour_title_bar(id: window::Id, look: appearance::Look) -> Task<Message> {
 }
 
 /// Downloads a file the Install from GitHub box chose, telling it the bytes so far and, at the end, where it is.
+/// A source's icons, a few at a time from their own sites, while the list is open; never kept on disk.
+fn source_icons(
+    source: String,
+    icons: Vec<(usize, String)>,
+    going: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Task<Message> {
+    use iced::futures::{StreamExt, channel::mpsc, stream};
+    use std::sync::atomic::Ordering::Relaxed;
+    const MOST: usize = 2_000_000;
+    let messages = iced::stream::channel(100, move |output: mpsc::Sender<Message>| async move {
+        let (tx, rx) = mpsc::unbounded::<Message>();
+        let _ = crate::background::run(crate::background::Threads::One, move || async move {
+            let fetched = stream::iter(icons).map(|(i, url)| {
+                let going = going.clone();
+                async move {
+                    if !going.load(Relaxed) {
+                        return None;
+                    }
+                    let bytes = sidelight_utils::app_sources::fetch_small(&url, MOST)
+                        .await
+                        .ok()?;
+                    Some((i, package::small_icon_handle(&bytes)?))
+                }
+            });
+            let mut fetched = fetched.buffer_unordered(4);
+            while let Some(got) = fetched.next().await {
+                if let Some((i, icon)) = got {
+                    let icon = github_link::Message::Icon(source.clone(), i, icon);
+                    let _ = tx.unbounded_send(Message::GitHubLink(icon));
+                }
+            }
+        });
+        let _ = rx.map(Ok).forward(output).await;
+    });
+    Task::run(messages, |message| message)
+}
+
 fn github_download(
     file: sidelight_utils::self_update::Download,
     ending: String,
