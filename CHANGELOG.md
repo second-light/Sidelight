@@ -17,7 +17,7 @@ Newest first. Most entries link to the document that explains how the change wor
   16 seconds to start now usually takes 2 to 9.
 
 ### Fixed
-- **Updates from GitHub keeps finding an app's file when its name changes.** Apps that put a random code in their
+- **App Updates keeps finding an app's file when its name changes.** Apps that put a random code in their
   file name each release (like `<uuid>App.ipa`) stopped updating after the first install. A release with only one app
   file for your device is taken too, even if it's been renamed; it's still checked to be the same app.
   ([app-updates.md](docs/app-updates.md))
