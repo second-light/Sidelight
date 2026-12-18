@@ -1,0 +1,526 @@
+//! AltStore, SideStore and Feather sources: a JSON list of apps and their versions. Read leniently, as Feather does:
+//! AltStore's format with its older top-level fields, SideStore's `platformURLs` and `releaseChannels`, Provenance's
+//! `platform` and `isBeta`. Entries sharing a bundle ID are one app with all their versions.
+
+use std::cmp::Ordering;
+
+use serde_json::Value;
+
+use crate::github_releases::{AppVersion, compare, numbers};
+
+/// The most a source's answer may be: the largest known (a mirror of thousands of versions) is about 10 MB.
+pub const LARGEST_SOURCE: usize = 20_000_000;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Source {
+    pub name: String,
+    /// Its own web page, when it gives one.
+    pub website: Option<String>,
+    pub apps: Vec<SourceApp>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceApp {
+    pub name: String,
+    pub bundle_id: String,
+    pub developer: String,
+    pub icon: Option<String>,
+    /// Newest first, by version number.
+    pub versions: Vec<SourceVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceVersion {
+    pub version: AppVersion,
+    /// As the source gives it (year first).
+    pub date: String,
+    /// The file for an iPhone or iPad, and for an Apple TV: `https` only, never a page to pay on.
+    pub iphone: Option<String>,
+    pub apple_tv: Option<String>,
+    /// 0 when the source doesn't say.
+    pub size: u64,
+    pub sha256: Option<[u8; 32]>,
+    pub min_os: Option<String>,
+    /// The highest iOS it runs on, that one included.
+    pub max_os: Option<String>,
+    /// A test version: the app marked `beta`, a nightly or alpha track, or `isBeta`.
+    pub test: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceError {
+    /// Not JSON with a list of apps.
+    NotASource,
+    TooBig,
+}
+
+/// Why an app can't go on the chosen device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unfit {
+    /// Its versions need at least this iOS.
+    NeedsNewer(String),
+    /// Its versions run up to this iOS only.
+    NeedsOlder(String),
+    /// Only for the other kind of device (iPhone and iPad, or Apple TV).
+    OtherDevice,
+    /// No version has a file to download (only a page to pay on, or plain `http`).
+    NoDownload,
+}
+
+/// The version to install and its file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Choice<'a> {
+    pub version: &'a SourceVersion,
+    pub url: &'a str,
+}
+
+/// A source's answer read; anything that isn't one is `NotASource`.
+pub fn read_source(answer: &[u8]) -> Result<Source, SourceError> {
+    if answer.len() > LARGEST_SOURCE {
+        return Err(SourceError::TooBig);
+    }
+    let root: Value = serde_json::from_slice(answer).map_err(|_| SourceError::NotASource)?;
+    let entries = root["apps"].as_array().ok_or(SourceError::NotASource)?;
+    let mut apps: Vec<SourceApp> = Vec::new();
+    for entry in entries {
+        let Some(app) = read_app(entry) else { continue };
+        match apps.iter_mut().find(|a| a.bundle_id == app.bundle_id) {
+            Some(same) => same.versions.extend(app.versions),
+            None => apps.push(app),
+        }
+    }
+    for app in &mut apps {
+        app.versions
+            .sort_by(|a, b| newer_first(&a.version, &b.version));
+        app.versions.dedup_by(|a, b| {
+            a.version == b.version && a.iphone == b.iphone && a.apple_tv == b.apple_tv
+        });
+    }
+    Ok(Source {
+        name: text(&root["name"]).unwrap_or_default(),
+        website: text(&root["website"]).filter(|w| w.starts_with("https://")),
+        apps,
+    })
+}
+
+fn newer_first(a: &AppVersion, b: &AppVersion) -> Ordering {
+    compare(&numbers(&b.short), &numbers(&a.short))
+        .then_with(|| compare(&numbers(&b.build), &numbers(&a.build)))
+}
+
+fn text(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+}
+
+/// A size given as a number or as text.
+fn size(v: &Value) -> u64 {
+    v.as_u64()
+        .or_else(|| v.as_f64().map(|f| f as u64))
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+        .unwrap_or(0)
+}
+
+fn sha256(v: &Value) -> Option<[u8; 32]> {
+    let mut bytes = [0; 32];
+    hex::decode_to_slice(v.as_str()?.trim(), &mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// A file address Sidelight will download: `https`, and not a page on Patreon (where only supporters get it).
+fn download(v: &Value) -> Option<String> {
+    let url = text(v)?;
+    let rest = url.strip_prefix("https://")?;
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let patreon = host == "patreon.com" || host.ends_with(".patreon.com");
+    (!patreon).then_some(url)
+}
+
+fn read_app(entry: &Value) -> Option<SourceApp> {
+    let bundle_id = text(&entry["bundleIdentifier"])?;
+    let beta = entry["beta"].as_bool().unwrap_or(false);
+    let mut versions: Vec<SourceVersion> = Vec::new();
+    for channel in entry["releaseChannels"].as_array().into_iter().flatten() {
+        let test = text(&channel["track"]).is_some_and(|t| !t.eq_ignore_ascii_case("stable"));
+        let releases = channel["releases"].as_array().into_iter().flatten();
+        versions.extend(releases.filter_map(|r| read_version(r, beta || test)));
+    }
+    let listed = entry["versions"].as_array().into_iter().flatten();
+    versions.extend(listed.filter_map(|v| read_version(v, beta)));
+    if versions.is_empty() {
+        // The older format: one version in the app's own fields.
+        let legacy = serde_json::json!({
+            "version": entry["version"], "buildVersion": entry["buildVersion"], "date": entry["versionDate"],
+            "downloadURL": entry["downloadURL"], "size": entry["size"], "sha256": entry["sha256"],
+            "minOSVersion": entry["minOSVersion"], "maxOSVersion": entry["maxOSVersion"],
+        });
+        versions.extend(read_version(&legacy, beta));
+    }
+    Some(SourceApp {
+        name: text(&entry["name"]).unwrap_or_else(|| bundle_id.clone()),
+        developer: text(&entry["developerName"]).unwrap_or_default(),
+        icon: download(&entry["iconURL"]),
+        bundle_id,
+        versions,
+    })
+}
+
+fn read_version(v: &Value, test: bool) -> Option<SourceVersion> {
+    let short = text(&v["version"])?;
+    let (mut iphone, mut apple_tv) = (None, None);
+    for each in v["platformURLs"].as_array().into_iter().flatten() {
+        let platform = match &each["platform"] {
+            Value::Number(n) => n.as_u64(),
+            Value::String(s) => ["ios", "tvos"]
+                .iter()
+                .position(|p| s.eq_ignore_ascii_case(p))
+                .map(|p| p as u64),
+            _ => None,
+        };
+        match platform {
+            Some(0) => iphone = iphone.or(download(&each["downloadURL"])),
+            Some(1) => apple_tv = apple_tv.or(download(&each["downloadURL"])),
+            _ => {}
+        }
+    }
+    if iphone.is_none() && apple_tv.is_none() {
+        let file = download(&v["downloadURL"]);
+        match text(&v["platform"]).is_some_and(|p| p.eq_ignore_ascii_case("tvos")) {
+            true => apple_tv = file,
+            false => iphone = file,
+        }
+    }
+    Some(SourceVersion {
+        version: AppVersion {
+            short,
+            build: text(&v["buildVersion"]).unwrap_or_default(),
+        },
+        date: text(&v["date"]).unwrap_or_default(),
+        iphone,
+        apple_tv,
+        size: size(&v["size"]),
+        sha256: sha256(&v["sha256"]),
+        min_os: text(&v["minOSVersion"]),
+        max_os: text(&v["maxOSVersion"]),
+        test: test || v["isBeta"].as_bool().unwrap_or(false),
+    })
+}
+
+impl SourceApp {
+    /// The app comes only as test versions.
+    pub fn tests_only(&self) -> bool {
+        self.versions.iter().all(|v| v.test)
+    }
+
+    /// The newest version for the device (its iOS, when known): test versions only with `use_tests` or when the app
+    /// has no others. Otherwise why none fits, the nearest reason first.
+    pub fn newest<'s>(
+        &'s self,
+        os: Option<&str>,
+        apple_tv: bool,
+        use_tests: bool,
+    ) -> Result<Choice<'s>, Unfit> {
+        let tests = use_tests || self.tests_only();
+        let offered = self.versions.iter().filter(|v| tests || !v.test);
+        let file = |v: &'s SourceVersion| match apple_tv {
+            true => v.apple_tv.as_deref(),
+            false => v.iphone.as_deref(),
+        };
+        let with_file: Vec<_> = offered
+            .clone()
+            .filter_map(|v| Some((v, file(v)?)))
+            .collect();
+        if with_file.is_empty() {
+            let any = offered
+                .clone()
+                .any(|v| v.iphone.is_some() || v.apple_tv.is_some());
+            return Err(if any {
+                Unfit::OtherDevice
+            } else {
+                Unfit::NoDownload
+            });
+        }
+        let os = os.map(numbers);
+        let too_old = |v: &SourceVersion| matches!((&os, &v.min_os), (Some(o), Some(m)) if compare(o, &numbers(m)).is_lt());
+        let too_new = |v: &SourceVersion| matches!((&os, &v.max_os), (Some(o), Some(m)) if compare(o, &numbers(m)).is_gt());
+        if let Some((version, url)) = with_file.iter().find(|(v, _)| !too_old(v) && !too_new(v)) {
+            return Ok(Choice { version, url });
+        }
+        let lowest_min = with_file
+            .iter()
+            .filter(|(v, _)| too_old(v))
+            .filter_map(|(v, _)| v.min_os.clone())
+            .min_by(|a, b| compare(&numbers(a), &numbers(b)));
+        match lowest_min {
+            Some(min) => Err(Unfit::NeedsNewer(min)),
+            None => {
+                let highest = with_file.iter().filter_map(|(v, _)| v.max_os.clone());
+                Err(Unfit::NeedsOlder(
+                    highest
+                        .max_by(|a, b| compare(&numbers(a), &numbers(b)))
+                        .unwrap_or_default(),
+                ))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn read(v: Value) -> Source {
+        read_source(&serde_json::to_vec(&v).unwrap()).unwrap()
+    }
+
+    fn sha(n: u8) -> String {
+        hex::encode([n; 32])
+    }
+
+    #[test]
+    fn altstore_s_format_with_test_versions_merged_and_patreon_left_out() {
+        let source = read(
+            json!({ "name": "Example", "website": "https://example.com", "apps": [
+                { "name": "Clip", "bundleIdentifier": "com.example.clip", "developerName": "Ex",
+                  "iconURL": "https://example.com/clip.png", "versions": [
+                    { "version": "1.2", "buildVersion": "15", "date": "2025-06-19", "size": 765019, "minOSVersion": "16.0",
+                      "downloadURL": "https://cdn.example.com/clip/1_2.ipa", "sha256": sha(1) },
+                    { "version": "1.1", "buildVersion": "14", "date": "2024-06-05", "size": 601183,
+                      "downloadURL": "https://cdn.example.com/clip/1_1.ipa" } ] },
+                { "name": "Clip", "bundleIdentifier": "com.example.clip", "beta": true, "versions": [
+                    { "version": "1.3", "buildVersion": "17", "downloadURL": "https://www.patreon.com/file?h=1&m=2" },
+                    { "version": "1.2b2", "buildVersion": "16", "downloadURL": "https://cdn.example.com/clip/1_2b2.ipa" } ] }
+            ]}),
+        );
+        assert_eq!(
+            (source.name.as_str(), source.website.as_deref()),
+            ("Example", Some("https://example.com"))
+        );
+        assert_eq!(
+            source.apps.len(),
+            1,
+            "two entries with one bundle ID are one app"
+        );
+        let clip = &source.apps[0];
+        let order: Vec<_> = clip
+            .versions
+            .iter()
+            .map(|v| v.version.short.as_str())
+            .collect();
+        assert_eq!(order, ["1.3", "1.2b2", "1.2", "1.1"]);
+        assert_eq!(
+            clip.versions[0].iphone, None,
+            "only supporters get Patreon's file"
+        );
+        let stable = clip.newest(Some("18.1"), false, false).unwrap();
+        assert_eq!(
+            (stable.version.version.short.as_str(), stable.url),
+            ("1.2", "https://cdn.example.com/clip/1_2.ipa")
+        );
+        assert_eq!(stable.version.sha256, Some([1; 32]));
+        let test = clip.newest(Some("18.1"), false, true).unwrap();
+        assert_eq!(test.version.version.short, "1.2b2");
+        assert!(test.version.test && !stable.version.test);
+    }
+
+    #[test]
+    fn the_older_format_s_one_version() {
+        let source = read(
+            json!({ "name": "Old", "apps": [{ "name": "Live", "bundleIdentifier": "com.kdt.live",
+            "version": "3.8.0", "versionDate": "2026-08-07", "size": "4212000",
+            "downloadURL": "https://github.com/o/n/releases/download/3.8.0/Live.ipa" }]}),
+        );
+        let v = &source.apps[0].versions[0];
+        assert_eq!(
+            (v.version.short.as_str(), v.size, v.date.as_str()),
+            ("3.8.0", 4_212_000, "2026-08-07")
+        );
+        assert!(v.iphone.is_some() && v.sha256.is_none());
+    }
+
+    #[test]
+    fn sidestore_s_channels_and_platform_files() {
+        let source = read(
+            json!({ "name": "SideStore", "version": 2, "apps": [{ "name": "SideStore",
+                "bundleIdentifier": "com.sidestore", "releaseChannels": [
+                    { "track": "stable", "releases": [{ "version": "0.6.2", "downloadURL": "https://x.io/0.6.2.ipa" }] },
+                    { "track": "nightly", "releases": [{ "version": "0.6.3", "buildVersion": "9",
+                        "downloadURL": "https://x.io/nightly.ipa" }] } ] },
+                { "name": "Arcade", "bundleIdentifier": "com.arcade", "versions": [{ "version": "2.0", "platformURLs": [
+                    { "platform": 0, "downloadURL": "https://x.io/arcade-ios.ipa" },
+                    { "platform": 1, "downloadURL": "https://x.io/arcade-tvos.tipa" } ] }] },
+                { "name": "Lantern TV", "bundleIdentifier": "com.lantern", "versions": [
+                    { "version": "5.1", "platform": "tvOS", "downloadURL": "https://x.io/lantern.tipa" }] }
+            ]}),
+        );
+        let side = &source.apps[0];
+        assert_eq!(
+            side.newest(None, false, false)
+                .unwrap()
+                .version
+                .version
+                .short,
+            "0.6.2"
+        );
+        assert_eq!(
+            side.newest(None, false, true).unwrap().url,
+            "https://x.io/nightly.ipa"
+        );
+        let arcade = &source.apps[1];
+        assert_eq!(
+            arcade.newest(None, true, false).unwrap().url,
+            "https://x.io/arcade-tvos.tipa"
+        );
+        assert_eq!(
+            arcade.newest(None, false, false).unwrap().url,
+            "https://x.io/arcade-ios.ipa"
+        );
+        let lantern = &source.apps[2];
+        assert_eq!(lantern.newest(None, false, false), Err(Unfit::OtherDevice));
+        assert!(lantern.newest(None, true, false).is_ok());
+    }
+
+    #[test]
+    fn the_newest_that_fits_the_device_s_ios() {
+        let source = read(
+            json!({ "name": "S", "apps": [{ "name": "Q", "bundleIdentifier": "q", "versions": [
+            { "version": "3.0", "minOSVersion": "27.2", "downloadURL": "https://x.io/3.ipa" },
+            { "version": "2.0", "minOSVersion": "17.0", "maxOSVersion": "26.4", "downloadURL": "https://x.io/2.ipa" },
+            { "version": "1.0", "maxOSVersion": "16.1.2", "downloadURL": "https://x.io/1.ipa" } ] }]}),
+        );
+        let q = &source.apps[0];
+        assert_eq!(
+            q.newest(Some("27.2"), false, false)
+                .unwrap()
+                .version
+                .version
+                .short,
+            "3.0"
+        );
+        assert_eq!(
+            q.newest(Some("26.4"), false, false)
+                .unwrap()
+                .version
+                .version
+                .short,
+            "2.0",
+            "the highest is inclusive"
+        );
+        assert_eq!(
+            q.newest(Some("16.0"), false, false)
+                .unwrap()
+                .version
+                .version
+                .short,
+            "1.0"
+        );
+        assert_eq!(
+            q.newest(Some("27.0"), false, false),
+            Err(Unfit::NeedsNewer("27.2".into()))
+        );
+        assert_eq!(
+            q.newest(None, false, false).unwrap().version.version.short,
+            "3.0",
+            "an unknown iOS fits"
+        );
+        let old = read(
+            json!({ "name": "S", "apps": [{ "bundleIdentifier": "o", "versions": [
+            { "version": "1.0", "maxOSVersion": "14.8", "downloadURL": "https://x.io/1.ipa" } ] }]}),
+        );
+        assert_eq!(
+            old.apps[0].newest(Some("18.0"), false, false),
+            Err(Unfit::NeedsOlder("14.8".into()))
+        );
+        assert_eq!(
+            old.apps[0].name, "o",
+            "an app with no name goes by its bundle ID"
+        );
+    }
+
+    #[test]
+    fn newest_by_number_not_by_place_in_the_list() {
+        let source = read(
+            json!({ "name": "S", "apps": [{ "bundleIdentifier": "a", "versions": [
+            { "version": "1.9", "downloadURL": "https://x.io/19.ipa" },
+            { "version": "1.10", "downloadURL": "https://x.io/110.ipa" },
+            { "version": "1.10", "buildVersion": "2", "downloadURL": "https://x.io/110b2.ipa" } ] }]}),
+        );
+        assert_eq!(
+            source.apps[0].newest(None, false, false).unwrap().url,
+            "https://x.io/110b2.ipa"
+        );
+    }
+
+    #[test]
+    fn no_file_to_download() {
+        let source = read(
+            json!({ "name": "S", "apps": [{ "bundleIdentifier": "a", "versions": [
+            { "version": "2.0", "downloadURL": "http://x.io/2.ipa" },
+            { "version": "1.0", "downloadURL": "https://patreon.com/file?h=1" } ] }]}),
+        );
+        assert_eq!(
+            source.apps[0].newest(None, false, false),
+            Err(Unfit::NoDownload)
+        );
+    }
+
+    #[test]
+    fn what_isn_t_a_source() {
+        for answer in [
+            &b"<html>page</html>"[..],
+            b"{\"name\": \"no apps\"}",
+            b"[1, 2]",
+        ] {
+            assert_eq!(read_source(answer), Err(SourceError::NotASource));
+        }
+        assert_eq!(
+            read_source(&vec![b' '; LARGEST_SOURCE + 1]),
+            Err(SourceError::TooBig)
+        );
+        let odd = read(
+            json!({ "apps": [{ "name": "no bundle ID" }, 7, { "bundleIdentifier": "b", "size": "x" }] }),
+        );
+        assert_eq!(
+            odd.apps.len(),
+            1,
+            "entries without a bundle ID are passed over"
+        );
+        assert!(odd.apps[0].versions.is_empty());
+    }
+
+    /// Real sources saved on this computer (SIDELIGHT_SOURCES_DIR, a folder of their JSON) all read, with apps.
+    #[test]
+    #[ignore = "needs saved sources"]
+    fn saved_real_sources_read() {
+        let dir = std::env::var("SIDELIGHT_SOURCES_DIR").expect("SIDELIGHT_SOURCES_DIR");
+        for file in std::fs::read_dir(dir).unwrap().flatten() {
+            if file.path().extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let source = read_source(&std::fs::read(file.path()).unwrap()).unwrap();
+            let fitting = source
+                .apps
+                .iter()
+                .filter(|a| a.newest(Some("26.2"), false, false).is_ok())
+                .count();
+            let checked = source
+                .apps
+                .iter()
+                .filter(|a| a.versions.first().is_some_and(|v| v.sha256.is_some()))
+                .count();
+            println!(
+                "{:?}: {} apps, {fitting} for iOS 26.2, {checked} with a checksum",
+                file.file_name(),
+                source.apps.len()
+            );
+            assert!(!source.name.is_empty() && !source.apps.is_empty());
+        }
+    }
+}

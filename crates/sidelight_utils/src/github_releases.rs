@@ -314,7 +314,7 @@ pub enum Verdict {
 }
 
 /// The runs of digits in a version, letters ignored ("3.8.0-beta2" is 3, 8, 0, 2).
-fn numbers(version: &str) -> Vec<u64> {
+pub(crate) fn numbers(version: &str) -> Vec<u64> {
     version
         .split(|c: char| !c.is_ascii_digit())
         .filter_map(|run| run.parse().ok())
@@ -322,7 +322,7 @@ fn numbers(version: &str) -> Vec<u64> {
 }
 
 /// Compares two lists of numbers one by one, a missing one counting 0.
-fn compare(a: &[u64], b: &[u64]) -> Ordering {
+pub(crate) fn compare(a: &[u64], b: &[u64]) -> Ordering {
     (0..a.len().max(b.len()))
         .map(|i| a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0)))
         .find(|o| o.is_ne())
