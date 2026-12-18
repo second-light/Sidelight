@@ -32,8 +32,9 @@ use sidelight_utils::own_certificate::{self, DeviceKind, Target};
 use sidelight_utils::wifi::KeptAwake;
 
 /// The install page's device kept awake (`Device::kept_awake`): a phone on Wi-Fi takes about 12.6 s to be held
-/// (wifi/awake.rs), which an install waited for after Install was pressed. Asked for as the page shows instead, the
-/// wait has mostly passed by then; the install's own hold shares this one (`awake::Keeper`), so nothing stacks.
+/// (wifi/awake.rs), which an install waited for after Install was pressed. Asked for as the page (or the Install
+/// from a link box before it) shows instead, the wait has mostly passed by then; the install's own hold shares this
+/// one (`awake::Keeper`), so nothing stacks.
 pub(super) struct KeptForInstall {
     device_id: u32,
     /// Dropped, it ends the asking (a phone that hasn't woken isn't asked for 10 minutes after the page has gone).
@@ -54,17 +55,22 @@ impl std::fmt::Debug for Awake {
 }
 
 impl Sidelight {
-    /// After every message: the chosen device is kept awake while the install page shows for an install to it, and
-    /// through that install's progress; another device chosen, signing to a file, or any other page lets it go.
+    /// After every message: the chosen device is kept awake from the moment the Install from a link box opens (its
+    /// list and download come before the install page), while the install page shows for an install to it, and
+    /// through that install's progress; another device chosen, signing to a file, or anything else lets it go.
     pub(super) fn keep_awake_for_install(&mut self) -> Task<Message> {
         let page = match &self.screen {
             Screen::Install(page) => Some(page),
             Screen::Progress(_) => self.install_page.as_ref(),
             _ => None,
         };
-        let wanted = page
-            .filter(|page| page.options.install_mode == SignerInstallMode::Install)
-            .and(self.selected_device.as_ref());
+        let installing =
+            page.is_some_and(|page| page.options.install_mode == SignerInstallMode::Install);
+        let linking = self.github_link.is_some();
+        let wanted = self
+            .selected_device
+            .as_ref()
+            .filter(|_| installing || linking);
         let held = self.awake_for_install.as_ref().map(|kept| kept.device_id);
         if held == wanted.map(|device| device.device_id) {
             return Task::none();
