@@ -19,7 +19,7 @@ use crate::remote::{PhoneState, Snapshot};
 /// The QR code: dark modules on its paper (see-through, so the box's paper shows), in a 92-point box with a line round
 /// it; drawn at whole pixels a module on Retina screens, as large as fits inside the line.
 const QR_INK: [u8; 4] = [0x0f, 0x17, 0x26, 0xff];
-const QR_BOX: f32 = 92.0;
+pub(super) const QR_BOX: f32 = 92.0;
 const QR_PAPER_DARK: Color = Color::from_rgb8(0xe9, 0xee, 0xf7);
 const QR_PAPER_LIGHT: Color = Color::WHITE;
 

@@ -216,17 +216,32 @@ impl ProgressScreen {
         let mut list = Column::new()
             .spacing(10)
             .push(row![title.width(Fill), guide].spacing(10).align_y(Center));
-        let mut rows = steps
-            .steps()
-            .into_iter()
-            .enumerate()
-            .map(|(n, (said, with_qr))| {
-                let said = words(said, appearance::TEXT_HELP, look.text).width(Fill);
-                (
-                    with_qr,
-                    Element::from(row![number(n + 1), said].spacing(10)),
-                )
-            });
+        let said = steps.steps();
+        // Each step in even lines for its own room (the list's, less its number, and the QR code beside its step and the
+        // next), so none ends on a lone word.
+        let at = said
+            .iter()
+            .position(|(_, with_qr)| *with_qr)
+            .filter(|_| qr.is_some());
+        let room = |n: usize| {
+            let beside = at.is_some_and(|q| n == q || n == q + 1);
+            STEPS_W
+                - 32.0
+                - 30.0
+                - if beside {
+                    super::remote::QR_BOX + 12.0
+                } else {
+                    0.0
+                }
+        };
+        let mut rows = said.into_iter().enumerate().map(|(n, (said, with_qr))| {
+            let said = balance(&said, room(n), appearance::TEXT_HELP, INTER);
+            let said = words(said, appearance::TEXT_HELP, look.text).width(Fill);
+            (
+                with_qr,
+                Element::from(row![number(n + 1), said].spacing(10)),
+            )
+        });
         // The QR code beside its step and the next, so it leaves no gap under a short step.
         while let Some((with_qr, step)) = rows.next() {
             list = match qr.filter(|_| with_qr) {
