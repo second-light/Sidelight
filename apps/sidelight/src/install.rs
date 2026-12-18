@@ -29,10 +29,8 @@ async fn signed_in(account: &GsaAccount) -> Result<DeveloperSession, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The device kept awake (`Device::kept_awake`, about 12.6 s for a phone on Wi-Fi, wifi/awake.rs), asked for as the
-/// install starts. Apple's part (sign-in, the device and app registered, signing) asks nothing of the device, so it
-/// goes on meanwhile; each step that reaches the device waits for `ready` first, as all of them waited before.
-/// Dropped unfinished (the install failed first), the asking ends.
+/// The device kept awake (about 12.6 s on Wi-Fi) while Apple's part goes on; steps that reach the device wait for
+/// `ready`. Dropped unfinished, the asking ends.
 struct Waking {
     asking: Option<tokio::task::JoinHandle<Result<KeptAwake, sidelight_utils::Error>>>,
     _awake: Option<KeptAwake>,
@@ -49,7 +47,7 @@ impl Waking {
         }
     }
 
-    /// Once the device is kept awake (at once after the first time).
+    /// Once the device is kept awake.
     async fn ready(&mut self) -> Result<(), String> {
         if let Some(asking) = self.asking.as_mut() {
             let kept = asking.await.map_err(|e| e.to_string())?;
@@ -425,8 +423,7 @@ async fn sign_with_apple_id(
         .modify_bundle(&app, &Some(team.clone()))
         .await
         .map_err(|e| e.to_string())?;
-    // Installed before from another Apple ID: its keychain group is kept, if the person agrees. The first step that
-    // asks the device, so it waits for the device to be kept awake.
+    // Installed before from another Apple ID: its keychain group is kept, if the person agrees (asks the device).
     if device.is_some() {
         waking.ready().await?;
     }

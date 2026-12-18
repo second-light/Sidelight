@@ -236,7 +236,7 @@ pub enum Message {
     Scaled(window::Id, f32),
     /// A device chosen in the device menu, by its number.
     DeviceChosen(u32),
-    /// The install page's device (by its number) kept awake, or not (it stayed asleep, or isn't on Wi-Fi).
+    /// The install page's device kept awake, or not.
     KeptAwake(u32, Option<install_flow::Awake>),
     ChooseUdid(String),
     DeviceConnected(Device),
@@ -298,7 +298,7 @@ pub struct Sidelight {
     install_page: Option<package::PackageScreen>,
     devices: Vec<Device>,
     selected_device: Option<Device>,
-    /// The install page's device, kept awake while the page or its install shows (install_flow.rs).
+    /// The install page's device, kept awake (install_flow.rs).
     awake_for_install: Option<install_flow::KeptForInstall>,
     /// The device menu is open.
     device_menu: bool,

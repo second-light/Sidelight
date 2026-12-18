@@ -31,13 +31,11 @@ use sidelight_utils::PlistInfoTrait;
 use sidelight_utils::own_certificate::{self, DeviceKind, Target};
 use sidelight_utils::wifi::KeptAwake;
 
-/// The install page's device kept awake (`Device::kept_awake`): a phone on Wi-Fi takes about 12.6 s to be held
-/// (wifi/awake.rs), which an install waited for after Install was pressed. Asked for as the page (or the Install
-/// from a link box before it) shows instead, the wait has mostly passed by then; the install's own hold shares this
-/// one (`awake::Keeper`), so nothing stacks.
+/// The chosen device kept awake from the moment the link box or install page shows, so the 12.6 s wait has mostly
+/// passed when Install is pressed; the install's own hold shares it (`awake::Keeper`).
 pub(super) struct KeptForInstall {
     device_id: u32,
-    /// Dropped, it ends the asking (a phone that hasn't woken isn't asked for 10 minutes after the page has gone).
+    /// Dropped, it ends the asking.
     _stop: futures::channel::oneshot::Sender<()>,
     _awake: Option<Awake>,
 }
@@ -55,9 +53,8 @@ impl std::fmt::Debug for Awake {
 }
 
 impl Sidelight {
-    /// After every message: the chosen device is kept awake from the moment the Install from a link box opens (its
-    /// list and download come before the install page), while the install page shows for an install to it, and
-    /// through that install's progress; another device chosen, signing to a file, or anything else lets it go.
+    /// After every message: held while the link box, the install page or its install's progress shows for the chosen
+    /// device; let go otherwise.
     pub(super) fn keep_awake_for_install(&mut self) -> Task<Message> {
         let page = match &self.screen {
             Screen::Install(page) => Some(page),
@@ -102,7 +99,6 @@ impl Sidelight {
         crate::background::task(Threads::One, keeping, done)
     }
 
-    /// Kept while the page still wants that device; dropped otherwise.
     pub(super) fn kept_awake_for_install(&mut self, id: u32, awake: Option<Awake>) {
         if let Some(kept) = self
             .awake_for_install
