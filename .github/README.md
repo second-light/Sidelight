@@ -27,6 +27,13 @@ Big updates in seconds, apps that stay signed even when your phone's not home, a
 
 ## At a glance
 
+**No certificate to buy.** Most people pay for a certificate or a developer account just to get away from the free
+Apple ID's 7 days. Sidelight renews your apps by itself before the 7 days are up, over the cable or Wi-Fi at home, and
+with Refresh from anywhere while your phone's at work, in a hotel or at a friend's. So with a free Apple ID your apps
+just keep working. Nothing to pay Apple, and no shared certificate that can get revoked and take every app it signed
+down with it. All it takes is your computer left on with Sidelight running, Tailscale set up once, and your phone on
+Wi-Fi. Apple's limit of 3 apps at a time still applies.
+
 | | |
 |---|---|
 | **Auto Refresh you can leave alone** | Renews apps before the 7 days are up, over cable or Wi-Fi, and tells you if it can't. |
@@ -364,7 +371,8 @@ it was keeping signed, paired phones and Launch on Startup, so there's nothing t
 > that happens, stop trying and unlock it at iforgot.apple.com.
 
 With a free Apple ID, apps are signed for 7 days, you can have 3 apps on a device at once, and you get 10 new App IDs a
-week. Those limits are Apple's, not Sidelight's. A paid developer account signs apps for a year.
+week. Those limits are Apple's, not Sidelight's. A paid developer account signs apps for a year. You don't need one just for that: Auto Refresh and Refresh from anywhere do the 7-day
+renewals for you.
 
 ## Privacy
 
