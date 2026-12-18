@@ -149,6 +149,7 @@ mod tests {
                 url: "https://github.com/o/n/releases/download/1.1/Tiny.ipa".into(),
                 size: bytes.len() as u64,
                 sha256: Some(sha),
+                version: String::new(),
             },
         };
         std::fs::write(

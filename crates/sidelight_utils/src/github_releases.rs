@@ -164,6 +164,7 @@ pub fn read_releases(answer: &[u8], downloads: &str) -> Result<Vec<GhRelease>, R
                         url: url.into(),
                         size,
                         sha256: Some(sha256),
+                        version: String::new(),
                     },
                 }),
                 None => found.unchecked.push(name.into()),

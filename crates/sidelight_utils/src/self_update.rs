@@ -133,13 +133,16 @@ pub struct Download {
     /// 0 when not known.
     pub size: u64,
     pub sha256: Option<[u8; 32]>,
+    /// Its version, when the list it's in gives one (a source): one address may serve each new version in turn.
+    pub version: String,
 }
 
 impl Download {
-    /// Its checksum, or else its address and size hashed.
+    /// Its checksum, or else its address, size and version hashed.
     pub fn key(&self) -> [u8; 32] {
-        self.sha256
-            .unwrap_or_else(|| Sha256::digest(format!("{} {}", self.url, self.size)).into())
+        self.sha256.unwrap_or_else(|| {
+            Sha256::digest(format!("{} {} {}", self.url, self.size, self.version)).into()
+        })
     }
 }
 
@@ -221,6 +224,7 @@ pub fn newer(
                 url: url.into(),
                 size,
                 sha256: Some(sha256),
+                version: String::new(),
             },
             summary: Summary::read(answer["body"].as_str().unwrap_or_default()),
         })),

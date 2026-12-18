@@ -96,6 +96,10 @@ impl Choice<'_> {
                     url: self.url.into(),
                     size: self.version.size,
                     sha256: self.version.sha256,
+                    version: format!(
+                        "{} {}",
+                        self.version.version.short, self.version.version.build
+                    ),
                 },
             }],
             unchecked: Vec::new(),

@@ -676,6 +676,7 @@ impl LinkBox {
                             url: format!("{downloads}{tag}/{name}"),
                             size: *size,
                             sha256: Some([0; 32]),
+                            version: String::new(),
                         },
                     })
                     .collect();

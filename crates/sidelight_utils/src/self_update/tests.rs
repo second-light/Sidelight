@@ -238,6 +238,7 @@ fn listed(url: String, contents: &[u8]) -> Download {
         url,
         size: contents.len() as u64,
         sha256: Some(checksum(&mut &contents[..]).unwrap()),
+        version: String::new(),
     }
 }
 
@@ -342,6 +343,7 @@ fn a_failed_download_changes_nothing() {
             url: "http://127.0.0.1:1/download/x".into(),
             size: 5_000_000,
             sha256: Some([0; 32]),
+            version: String::new(),
         },
         summary: Summary::default(),
     };
@@ -395,6 +397,7 @@ fn sidelight_s_own_file_without_a_checksum_is_never_taken() {
                 url: "http://127.0.0.1:1/download/x".into(),
                 size: 5_000_000,
                 sha256: None,
+                version: String::new(),
             },
             summary: Summary::default(),
         };
@@ -627,6 +630,7 @@ async fn a_file_without_a_checksum_or_size_is_taken_and_named_by_its_address() {
             url,
             size: listed_size,
             sha256: None,
+            version: String::new(),
         };
         download(&client, &file, &to, |_| true).await.unwrap();
         assert_eq!(fs::read(&to).unwrap(), contents);
@@ -636,10 +640,16 @@ async fn a_file_without_a_checksum_or_size_is_taken_and_named_by_its_address() {
         url: url.into(),
         size,
         sha256: None,
+        version: String::new(),
     };
     let key = at("https://x.io/a.ipa", 5).key();
     assert_ne!(key, at("https://x.io/b.ipa", 5).key());
     assert_ne!(key, at("https://x.io/a.ipa", 6).key());
+    let next = Download {
+        version: "1.1 2".into(),
+        ..at("https://x.io/a.ipa", 5)
+    };
+    assert_ne!(key, next.key(), "one address serving a new version");
     let sum = [7; 32];
     assert_eq!(
         Download {
