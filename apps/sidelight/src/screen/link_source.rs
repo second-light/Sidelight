@@ -1,6 +1,6 @@
 //! The Install from a link box with a source pasted (AltStore, SideStore, Feather): Which app?, its search, the apps
 //! that can't go on the chosen device, and the one warning for an app the source gives no checksum for.
-use iced::widget::{Column, button, column, container, row, scrollable};
+use iced::widget::{Column, button, column, container, image, row, scrollable};
 use iced::{Center, Element, Fill, Shrink};
 use rust_i18n::t;
 
@@ -21,6 +21,8 @@ pub struct Listed {
     pub checksum: bool,
     /// Why it can't go on the chosen device, if it can't.
     pub unfit: Option<String>,
+    /// Its icon, once fetched (a list with icons shows the empty tile until then).
+    pub icon: Option<image::Handle>,
 }
 
 /// A source read: its name and apps, what's typed in its search, and whether the no-checksum warning has shown.
@@ -30,14 +32,18 @@ pub struct SourceList {
     pub apps: Vec<Listed>,
     pub search: String,
     pub warned: bool,
+    /// The list shows each app's icon.
+    pub icons: bool,
 }
 
 /// Past this many apps, the list gets a search field.
 const SEARCH_FROM: usize = 8;
 /// A source's name is cut here with an ellipsis.
 const NAME_MOST: usize = 32;
-/// The list's most height: four apps (about 48 points each, a line between, 2 spare), then it scrolls.
-const LIST_MOST: f32 = 4.0 * 48.0 + 3.0 + 2.0 + 2.0;
+/// Each app's row.
+const ROW: f32 = 48.0;
+/// The list's most height: four rows, the lines between them and its border, then it scrolls.
+const LIST_MOST: f32 = 4.0 * ROW + 3.0 + 2.0;
 
 /// A source's name as the box and the install page show it.
 pub fn short_name(name: &str) -> String {
@@ -87,7 +93,7 @@ impl SourceList {
             if n > 0 {
                 list = list.push(parts::line(look));
             }
-            list = list.push(entry(look, app, *i == chosen, *i));
+            list = list.push(entry(look, app, *i == chosen, *i, self.icons));
         }
         if shown.is_empty() {
             let none = t!("source_box_none_found", typed = self.search.trim());
@@ -126,7 +132,7 @@ impl SourceList {
 }
 
 /// One app's row: its ring, its name over its maker and version (or why it can't go on), its size.
-fn entry<'a>(look: Look, app: &'a Listed, on: bool, i: usize) -> Element<'a, Message> {
+fn entry<'a>(look: Look, app: &'a Listed, on: bool, i: usize, icons: bool) -> Element<'a, Message> {
     let ink = match app.unfit {
         Some(_) => look.dim,
         None => look.text,
@@ -152,11 +158,15 @@ fn entry<'a>(look: Look, app: &'a Listed, on: bool, i: usize) -> Element<'a, Mes
     ]
     .spacing(2);
     let size = (app.unfit.is_none()).then(|| words(mb(app.size), appearance::TEXT_HELP, look.dim));
-    let line = row![radio(look, on && app.unfit.is_none()), named]
+    let alpha = if app.unfit.is_some() { 0.45 } else { 1.0 };
+    let icon = icons.then(|| super::package::icon_picture(look, app.icon.clone(), 32.0, alpha));
+    let line = row![radio(look, on && app.unfit.is_none())]
+        .push(icon)
+        .push(named)
         .push(size)
         .spacing(10)
         .align_y(Center);
-    button(container(line).padding([8, 12]))
+    button(container(line).padding([0, 12]).height(ROW).center_y(ROW))
         .padding(0)
         .width(Fill)
         .style(move |_, s| style::bare(look, s))

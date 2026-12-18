@@ -1195,7 +1195,7 @@ fn more_label(look: Look, parts: Parts) -> Element<'static, Message> {
 }
 
 /// An app's icon at `size`, faded to `alpha`, or the grid when it has none.
-pub(super) fn icon_picture<M: 'static>(
+pub(crate) fn icon_picture<M: 'static>(
     look: Look,
     icon: Option<image::Handle>,
     size: f32,
