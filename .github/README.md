@@ -7,21 +7,21 @@
 **Sideload apps onto your Apple devices from Mac or Windows.**<br>
 Big updates in seconds, apps that stay signed even when your phone's not home, and no iTunes on Windows.
 
-[![Download for Mac](https://img.shields.io/badge/Download%20for%20Mac-2c60d6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/second-light/sidelight/releases/latest/download/Sidelight-macos-universal.dmg)
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-2c60d6?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/second-light/sidelight/releases/latest/download/Sidelight-windows-x86_64-setup.exe)
-[![Linux: coming soon](https://img.shields.io/badge/Linux%3A%20coming%20soon-6e7781?style=for-the-badge&logo=linux&logoColor=white)](#linux-is-coming-soon)
+<a href="https://github.com/second-light/sidelight/releases/latest/download/Sidelight-macos-universal.dmg"><img src="images/download-mac.png" width="276" alt="Download for Mac"></a>
+<a href="https://github.com/second-light/sidelight/releases/latest/download/Sidelight-windows-x86_64-setup.exe"><img src="images/download-windows.png" width="276" alt="Download for Windows"></a>
+<a href="#linux-is-coming-soon"><img src="images/download-linux.png" width="276" alt="Linux: coming soon"></a>
 
-[![Latest release](https://img.shields.io/github/v/release/second-light/sidelight?style=flat-square&color=2c60d6&label=release)](https://github.com/second-light/sidelight/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/second-light/sidelight/total?style=flat-square&color=2c60d6)](https://github.com/second-light/sidelight/releases)
-[![Licence: GPL-3.0](https://img.shields.io/github/license/second-light/sidelight?style=flat-square&color=2c60d6&label=licence)](../LICENSE)
-[![Support on Ko-fi](https://img.shields.io/badge/support-%E2%99%A5-2c60d6?style=flat-square&logo=kofi&logoColor=white)](https://ko-fi.com/secondlight)
+[![Latest release](https://img.shields.io/github/v/release/second-light/sidelight?style=flat&labelColor=2d333b&color=2c60d6&label=release)](https://github.com/second-light/sidelight/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/second-light/sidelight/total?style=flat&labelColor=2d333b&color=2c60d6)](https://github.com/second-light/sidelight/releases)
+[![Licence: GPL-3.0](https://img.shields.io/github/license/second-light/sidelight?style=flat&labelColor=2d333b&color=2c60d6&label=licence)](../LICENSE)
+[![Support on Ko-fi](https://img.shields.io/badge/support-%E2%99%A5-2c60d6?style=flat&labelColor=2d333b&logo=kofi&logoColor=white)](https://ko-fi.com/secondlight)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/hero-dark.png">
   <img src="images/hero-light.png" width="880" alt="Sidelight's main page, install page and Settings, in light and dark">
 </picture>
 
-[Features](#features) · [Make it yours](#make-it-yours) · [Linux coming soon](#linux-is-coming-soon) · [How it compares](#how-it-compares) · [Getting started](#getting-started) · [Docs](../docs/README.md)
+[Features](#features) · [Make it yours](#make-it-yours) · [Linux coming soon](#linux-is-coming-soon) · [How it compares](#how-it-compares) · [Getting started](#getting-started) · [Docs](../docs/README.md) · [Support](#support-sidelight)
 
 </div>
 
@@ -398,10 +398,21 @@ folder, certificate names and phone names. → [What Sidelight contacts](../docs
 - **Translating:** every language is a file in [`locales/`](../locales). To add one, copy `en.toml` to
   `<language code>.toml` and translate the text on the right of each line.
 
-## Support
+## Support Sidelight
 
-Sidelight's free. If it's useful to you, you can [leave a tip on Ko-fi](https://ko-fi.com/secondlight). Starring the
-repo helps other people find it too.
+Sidelight's free, with no ads and nothing locked behind a paywall. If it's saved you buying a certificate, or just made
+sideloading less of a hassle, a tip on Ko-fi helps keep it going. It goes into new features, and into quick fixes
+whenever Apple changes something that would otherwise stop your apps installing or refreshing.
+
+<p align="center">
+  <a href="https://ko-fi.com/secondlight"><img src="images/support-kofi.png" width="460" alt="Support Sidelight: leave a tip on Ko-fi"></a>
+</p>
+
+<p align="center">Can't tip right now?<br>A star helps other people find Sidelight.</p>
+
+<p align="center">
+  <a href="https://github.com/second-light/sidelight"><img src="images/support-star.png" width="338" alt="Star Sidelight on GitHub"></a>
+</p>
 
 ## Acknowledgements
 
