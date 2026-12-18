@@ -280,7 +280,8 @@ impl Sidelight {
         let shown = Arc::new(Mutex::new(step_by_step));
         let apple_id_signed = options.mode == SignerMode::Pem && account.is_some();
         let progress =
-            progress::ProgressScreen::started(shown, name, icon, device.clone(), apple_id_signed);
+            progress::ProgressScreen::started(shown, name, icon, device.clone(), apple_id_signed)
+                .with_phone_steps(page.phone_steps);
         if let Screen::Install(page) =
             std::mem::replace(&mut self.screen, Screen::Progress(progress))
         {

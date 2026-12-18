@@ -155,6 +155,8 @@ pub struct PackageScreen {
     pub github: Option<GitHubRow>,
     /// The device the row was looked up for (`github_for`).
     github_device: Option<Option<String>>,
+    /// SideStore's first install by its own button: the finished page lists what's left on the phone.
+    pub phone_steps: Option<super::sidestore::PhoneSteps>,
 }
 
 /// The row Updates from GitHub: what it follows and whether it will.
@@ -188,6 +190,7 @@ impl PackageScreen {
             last_on: None,
             github: None,
             github_device: None,
+            phone_steps: None,
         }
     }
 

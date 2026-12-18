@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use iced::Alignment::Center;
 use iced::padding;
-use iced::widget::{Column, column, container, image, text};
+use iced::widget::{Column, column, container, image, row, text};
 use iced::{Color, Element, Fill, Font, Task};
 use rust_i18n::t;
 use sidelight_utils::Device;
@@ -11,6 +11,7 @@ use sidelight_utils::Device;
 use super::package::{icon_picture, icon_shadow};
 use super::parts::{main_button, words};
 use super::plain_error::{PlainError, failure, percent_text};
+use super::sidestore::PhoneSteps;
 use crate::appearance::{
     self, INTER, INTER_MEDIUM, INTER_SEMIBOLD, Look, Symbol, balance, style, symbol_stroke,
     text_width,
@@ -20,6 +21,7 @@ use crate::subscriptions::Progress;
 const ICON: f32 = 64.0;
 const BAR_W: f32 = 360.0;
 const NOTE_W: f32 = 320.0;
+const STEPS_W: f32 = 470.0;
 /// The error box's width (420) less its padding and border.
 const ERROR_MARGIN: f32 = 16.0;
 const ERROR_W: f32 = 420.0 - 2.0 * ERROR_MARGIN - 2.0;
@@ -34,6 +36,8 @@ pub enum Message {
     /// The device's own names for the apps a failure lists.
     AppNames(HashMap<String, String>),
     Back,
+    /// SideStore's own install guide, from its phone steps.
+    Guide,
 }
 
 /// A step's place for a note on the finished page in place of how far it has got.
@@ -58,7 +62,11 @@ pub struct ProgressScreen {
     names: HashMap<String, String>,
     /// Lines for the finished page.
     notes: Vec<String>,
+    /// What's left on the phone after SideStore's first install, with WireGuard's QR code.
+    phone_steps: Option<(PhoneSteps, Option<Qr>)>,
 }
+
+type Qr = (String, image::Handle, u32);
 
 impl ProgressScreen {
     /// An install of `app` to `device` just begun, its steps arriving on `steps`.
@@ -105,7 +113,18 @@ impl ProgressScreen {
                 Task::none()
             }
             Message::Back => Task::none(),
+            Message::Guide => {
+                let _ = open::that(super::sidestore::GUIDE);
+                Task::none()
+            }
         }
+    }
+
+    /// The finished page lists what's left on the phone (SideStore's first install).
+    pub fn with_phone_steps(mut self, steps: Option<PhoneSteps>) -> Self {
+        let qr = || super::remote::qr_picture(super::sidestore::WIREGUARD.into());
+        self.phone_steps = steps.map(|steps| (steps, qr()));
+        self
     }
 
     fn end(&mut self) {
@@ -143,6 +162,9 @@ impl ProgressScreen {
         let device = self.device_name();
         let centre = match (&self.failure, self.progress >= 100) {
             (Some(failure), _) => self.failed(look, failure),
+            (None, true) if let Some((steps, qr)) = &self.phone_steps => {
+                self.finish_on_phone(look, &device, steps, qr.as_ref())
+            }
             (None, true) => column![
                 well(look.green, Symbol::Check),
                 words(t!("progress_finished"), appearance::TEXT_TITLE, look.text)
@@ -166,6 +188,76 @@ impl ProgressScreen {
         ]
         .spacing(appearance::GAP)
         .into()
+    }
+
+    /// Finished, then the steps left on the phone, numbered, the WireGuard one with its QR code.
+    fn finish_on_phone(
+        &self,
+        look: Look,
+        device: &str,
+        steps: &PhoneSteps,
+        qr: Option<&Qr>,
+    ) -> Column<'_, Message> {
+        let number = |n: usize| {
+            container(words(n.to_string(), 11.5, look.accent).font(INTER_SEMIBOLD))
+                .center(20)
+                .style(move |_| style::well(look.accent.scale_alpha(0.14)))
+        };
+        let guide = super::parts::small(
+            look,
+            t!("sidestore_guide").into(),
+            Some(Symbol::Share),
+            Some(Message::Guide),
+        );
+        let title = words(steps.title(), appearance::TEXT, look.text).font(INTER_SEMIBOLD);
+        let mut list = Column::new()
+            .spacing(10)
+            .push(row![title.width(Fill), guide].spacing(10).align_y(Center));
+        let mut rows = steps
+            .steps()
+            .into_iter()
+            .enumerate()
+            .map(|(n, (said, with_qr))| {
+                let said = words(said, appearance::TEXT_HELP, look.text).width(Fill);
+                (
+                    with_qr,
+                    Element::from(row![number(n + 1), said].spacing(10)),
+                )
+            });
+        // The QR code beside its step and the next, so it leaves no gap under a short step.
+        while let Some((with_qr, step)) = rows.next() {
+            list = match qr.filter(|_| with_qr) {
+                Some(qr) => {
+                    let next = rows.next().map(|(_, step)| step);
+                    let beside = column![step].push(next).spacing(10).width(Fill);
+                    list.push(row![beside, super::remote::qr_box(look, qr)].spacing(12))
+                }
+                None => list.push(step),
+            };
+        }
+        let done = row![
+            container(symbol_stroke(Symbol::Check, 18.0, 1.6, look.green))
+                .center(36)
+                .style(move |_| style::well(look.green.scale_alpha(0.14))),
+            column![
+                words(t!("progress_finished"), appearance::TEXT_TITLE, look.text)
+                    .font(INTER_SEMIBOLD),
+                words(
+                    t!("progress_now_on", app = self.app, device = device),
+                    12.5,
+                    look.dim
+                ),
+            ]
+            .spacing(2),
+        ]
+        .spacing(12)
+        .align_y(Center);
+        let list = container(list)
+            .width(STEPS_W)
+            .padding([14, 16])
+            .style(move |_| style::group(look));
+        // The page sets 4 between parts: 16 in all above the list.
+        column![done, container(list).padding(padding::top(12))]
     }
 
     fn installing(&self, look: Look, device: &str) -> Column<'_, Message> {
