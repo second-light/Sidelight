@@ -6,7 +6,9 @@ use std::cmp::Ordering;
 
 use serde_json::Value;
 
-use crate::github_releases::{AppVersion, Page, compare, numbers, page_from_link};
+use crate::github_releases::{
+    AppVersion, Asset, GhRelease, Page, compare, numbers, page_from_link,
+};
 use crate::self_update::{Source as Place, web_client};
 
 /// The most a source's answer may be: the largest known (a mirror of thousands of versions) is about 10 MB.
@@ -73,6 +75,32 @@ pub enum Unfit {
 pub struct Choice<'a> {
     pub version: &'a SourceVersion,
     pub url: &'a str,
+}
+
+impl Choice<'_> {
+    /// As one release of one file, so a source's app is checked, fetched and installed as a GitHub page's is.
+    pub fn release(&self) -> GhRelease {
+        let path = self.url.split(['?', '#']).next().unwrap_or_default();
+        let name = path
+            .rsplit('/')
+            .next()
+            .filter(|n| n.contains('.'))
+            .unwrap_or("app.ipa");
+        GhRelease {
+            tag: self.version.version.short.clone(),
+            published: self.version.date.chars().take(10).collect(),
+            test: self.version.test,
+            apps: vec![Asset {
+                name: name.into(),
+                file: crate::self_update::Download {
+                    url: self.url.into(),
+                    size: self.version.size,
+                    sha256: self.version.sha256,
+                },
+            }],
+            unchecked: Vec::new(),
+        }
+    }
 }
 
 /// What a pasted link is.
@@ -583,6 +611,22 @@ mod tests {
             "entries without a bundle ID are passed over"
         );
         assert!(odd.apps[0].versions.is_empty());
+    }
+
+    #[test]
+    fn a_choice_as_a_release() {
+        let source = read(
+            json!({ "apps": [{ "bundleIdentifier": "a", "versions": [{ "version": "2.1",
+            "date": "2026-12-14T03:00:00Z", "size": 9, "downloadURL": "https://x.io/files/App-2.1.tipa?dl=1" }] }] }),
+        );
+        let release = source.apps[0].newest(None, false, false).unwrap().release();
+        assert_eq!(
+            (release.tag.as_str(), release.published.as_str()),
+            ("2.1", "2026-12-14")
+        );
+        assert_eq!(release.apps[0].name, "App-2.1.tipa");
+        assert_eq!(release.apps[0].file.size, 9);
+        assert_eq!(release.apps[0].file.sha256, None);
     }
 
     #[test]

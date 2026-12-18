@@ -166,6 +166,12 @@ impl check::World for Updater {
     async fn releases(&self, page: &Page) -> Result<Releases, ReadError> {
         reader().releases(page).await
     }
+    async fn source(
+        &self,
+        url: &str,
+    ) -> Result<sidelight_utils::app_sources::Source, sidelight_utils::app_sources::ReadError> {
+        sidelight_utils::app_sources::fetch_source(url).await
+    }
     async fn fetch(
         &self,
         app: &FollowedApp,
