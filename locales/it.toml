@@ -56,6 +56,7 @@ utilities_no_device_connected = "Nessun Dispositivo Connesso"
 utilities_device_paired_success = "File di abbinamento installato!"
 
 progress_finished = "Finito!"
+progress_no_pairing = "Manca il file di abbinamento: tieni %{device} sbloccato e vicino, poi premi Installa Pairing in Impostazioni › File di abbinamento."
 progress_failed = "Installazione Fallita"
 
 login_only_set_to_fruit = "Il tuo Apple ID è useto per firmare ed installare le app. Le credenziali verranno mandate solo a Apple."

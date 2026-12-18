@@ -3,8 +3,8 @@ use std::collections::HashMap;
 
 use iced::Alignment::Center;
 use iced::padding;
-use iced::widget::{Column, column, container, image, row, text};
-use iced::{Color, Element, Fill, Font, Task};
+use iced::widget::{Column, column, container, image, row, scrollable, text};
+use iced::{Color, Element, Fill, Font, Shrink, Task};
 use rust_i18n::t;
 use sidelight_utils::Device;
 
@@ -182,12 +182,15 @@ impl ProgressScreen {
             })),
             (None, false) => self.installing(look, &device),
         };
-        column![
-            container(centre.spacing(4).align_x(Center)).center(Fill),
-            self.back(look)
-        ]
-        .spacing(appearance::GAP)
-        .into()
+        // Centred when it fits; a long finished page (many steps, a note, a long language) scrolls instead of being cut.
+        let centre = container(centre.spacing(4).align_x(Center)).center_x(Fill);
+        let centre = scrollable(centre)
+            .height(Shrink)
+            .direction(scrollable::Direction::Vertical(style::scrollbar()))
+            .style(move |_, status| style::scroll(look, status, 1.0, 1.0));
+        column![container(centre).center(Fill), self.back(look)]
+            .spacing(appearance::GAP)
+            .into()
     }
 
     /// Finished, then the steps left on the phone, numbered, the WireGuard one with its QR code.
@@ -248,6 +251,13 @@ impl ProgressScreen {
                     look.dim
                 ),
             ]
+            // As wide as the list, less the tick and its gap, so a note takes few lines.
+            .extend(self.notes.iter().map(|note| {
+                let note = words(note.clone(), appearance::TEXT_HELP, look.dim);
+                container(note.width(STEPS_W - 48.0))
+                    .padding(padding::top(4))
+                    .into()
+            }))
             .spacing(2),
         ]
         .spacing(12)

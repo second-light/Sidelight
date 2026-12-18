@@ -304,10 +304,18 @@ impl Sidelight {
                     page.app = "SideStore".into();
                     *page = std::mem::take(page).with_phone_steps(steps);
                 }
-                Task::done(Message::Progress(progress::Message::Step(
-                    t!("progress_installing_step").to_string(),
-                    100,
-                )))
+                let note = std::env::var_os("SIDELIGHT_PREVIEW_NOPAIRING").map(|_| {
+                    let note = t!("progress_no_pairing", device = "iPhone 17").to_string();
+                    Task::done(Message::Progress(progress::Message::Step(
+                        note,
+                        progress::NOTE,
+                    )))
+                });
+                note.unwrap_or_else(Task::none)
+                    .chain(Task::done(Message::Progress(progress::Message::Step(
+                        t!("progress_installing_step").to_string(),
+                        100,
+                    ))))
             }
             13 => {
                 self.screen = progress(&t!("progress_installing_step"), 80);

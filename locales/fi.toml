@@ -56,6 +56,7 @@ utilities_no_device_connected = "Ei Laitetta Yhdistettynä"
 utilities_device_paired_success = "Paritus tiedosto asennettu onnistuneesti!"
 
 progress_finished = "Valmis!"
+progress_no_pairing = "Paritustiedosto puuttuu: pidä %{device} avattuna ja lähellä ja paina Asenna Paritus kohdassa Asetukset › Paritustiedostot."
 progress_failed = "Asennus Epäonnistui"
 
 login_only_set_to_fruit = "Sinun Apple ID:tä käytetään sovellusten allekirjoittamiseen ja asennukseen. Tiedot lähetetään vain Applelle."

@@ -56,6 +56,7 @@ utilities_no_device_connected = "デバイスが接続されていません"
 utilities_device_paired_success = "ペアリングファイルのインストールに成功しました"
 
 progress_finished = "終了!"
+progress_no_pairing = "ペアリングファイルを入れられませんでした。%{device} のロックを解除して近くに置き、設定 › ペアリングファイル の「ペアリングをインストール中」を押してください。"
 progress_failed = "インストール失敗"
 
 login_only_set_to_fruit = "あなたのApple IDは、アプリの署名およびインストールに使用されます。認証情報はAppleにのみ送信されます。"

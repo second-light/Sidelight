@@ -56,6 +56,7 @@ utilities_no_device_connected = "Ningún dispositivo conectado"
 utilities_device_paired_success = "¡Archivo de vinculación instalado con éxito!"
 
 progress_finished = "¡Finalizado!"
+progress_no_pairing = "Falta su archivo de emparejamiento: mantén %{device} desbloqueado y cerca y pulsa «Instalar archivo de vinculación» en Ajustes › Archivos de emparejamiento."
 progress_failed = "Instalación fallida"
 
 login_only_set_to_fruit = "Tu ID de Apple se utiliza para firmar e instalar aplicaciones. Las credenciales solo se envían a Apple."

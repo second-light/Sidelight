@@ -251,6 +251,7 @@ progress_keep_connected = "This takes a moment. Keep the device connected until 
 progress_now_on = "%{app} is now on %{device}."
 progress_three_apps = "This device already has 3 apps from a free Apple ID. Delete one of them, then try again."
 progress_finished = "Finished!"
+progress_no_pairing = "Its pairing file didn't go in: keep %{device} unlocked and close by, then press Install Pairing in Settings › Pairing files."
 progress_failed = "Installation Failed"
 
 login_only_set_to_fruit = "Your Apple ID is used to sign and install apps. Credentials sent only to Apple."

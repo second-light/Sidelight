@@ -56,6 +56,7 @@ utilities_no_device_connected = "尚未連線裝置"
 utilities_device_paired_success = "配對檔案安裝成功！"
 
 progress_finished = "安裝成功"
+progress_no_pairing = "配對檔案沒有裝進去：請讓 %{device} 保持解鎖並放在附近，然後在「設定 › 配對檔案」中按「安裝配對檔案」。"
 progress_failed = "安裝失敗"
 
 login_only_set_to_fruit = "您的 Apple 帳號只會用於簽名與安裝應用程式，\n憑證只會傳送給 Apple"

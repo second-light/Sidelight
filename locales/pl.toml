@@ -56,6 +56,7 @@ utilities_no_device_connected = "Brak podłączonego urządzenia"
 utilities_device_paired_success = "Plik parowania został pomyślnie zainstalowany!"
 
 progress_finished = "Gotowe!"
+progress_no_pairing = "Brak pliku parowania: odblokuj %{device}, trzymaj go blisko i naciśnij Zainstaluj parowanie w Ustawienia › Pliki parowania."
 progress_failed = "Instalacja nie powiodła się"
 
 login_only_set_to_fruit = "Twoje Apple ID jest używane do podpisywania i instalowania aplikacji. Dane logowania są wysyłane wyłącznie do Apple."

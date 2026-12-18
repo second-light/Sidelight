@@ -56,6 +56,7 @@ utilities_no_device_connected = "Kein Gerät Verbunden"
 utilities_device_paired_success = "Pairing-Datei erfolgreich installiert!"
 
 progress_finished = "Fertig!"
+progress_no_pairing = "Die Kopplungsdatei fehlt: Lass %{device} entsperrt und in der Nähe und tippe auf „Installiere Pairing“ in Einstellungen › Kopplungsdateien."
 progress_failed = "Installation fehlgeschlagen"
 
 login_only_set_to_fruit = "Deine Apple ID wird verwendet, um Apps zu installieren. Die Daten werden nur an Apple gesendet."

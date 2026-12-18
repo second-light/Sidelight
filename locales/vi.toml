@@ -56,6 +56,7 @@ utilities_no_device_connected = "Chưa có thiết bị nào được kết nố
 utilities_device_paired_success = "Cài đặt tệp ghép nối thành công!"
 
 progress_finished = "Cài đặt ứng dụng thành công!"
+progress_no_pairing = "Chưa cài được tệp ghép đôi: mở khóa %{device}, để gần, rồi bấm Cài đặt ghép nối trong Cài đặt › Tệp ghép đôi."
 progress_failed = "Không thể cài đặt ứng dụng"
 
 login_only_set_to_fruit = "Apple ID của bạn sẽ được dùng để ký và cài đặt app. Danh tính của bạn sẽ chỉ được gửi đến Apple."

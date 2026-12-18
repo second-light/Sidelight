@@ -56,6 +56,7 @@ utilities_no_device_connected = "Bağlı Cihaz Yok"
 utilities_device_paired_success = "Eşleştirme dosyası başarıyla yüklendi!"
 
 progress_finished = "Bitti!"
+progress_no_pairing = "Eşleme dosyası yüklenemedi: %{device} kilidini açık ve yakında tutun, sonra Ayarlar › Eşleme dosyaları'nda Eşleştirme Dosyasını Yükle'ye basın."
 progress_failed = "Yükleme Başarısız Oldu"
 
 login_only_set_to_fruit = "Apple Kimliğiniz uygulamaları imzalamak ve indirmek için kullanılacaktır. Giriş bilgileri yalnızca Apple'a gönderilmektedir."
