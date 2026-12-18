@@ -194,6 +194,7 @@ github_refused_no_room = "Bu bilgisayarda bunun için yer yok: %{size} boş alan
 github_row = "GitHub'dan güncellemeler"
 source_row = "%{source} kaynağından güncellemeler"
 source_box_apps = "%{source} · %{count} uygulama"
+source_box_one_app = "%{source} · 1 uygulama"
 source_box_which = "Hangi uygulama?"
 source_box_which_help = "Sidelight onu bu kaynaktan güncel tutar."
 source_box_search = "%{count} uygulamada ara"

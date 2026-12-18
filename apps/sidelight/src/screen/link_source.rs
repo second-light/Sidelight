@@ -87,7 +87,11 @@ impl SourceList {
         refusal: Option<String>,
     ) -> (String, Column<'a, Message>, String) {
         let name = short_name(&self.name);
-        let line = t!("source_box_apps", source = name, count = self.apps.len()).to_string();
+        let line = match self.apps.len() {
+            1 => t!("source_box_one_app", source = name),
+            count => t!("source_box_apps", source = name, count = count),
+        }
+        .to_string();
         let mut body = Column::new().spacing(12);
         if self.apps.len() > SEARCH_FROM {
             let hint = t!("source_box_search", count = self.apps.len());

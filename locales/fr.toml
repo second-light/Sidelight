@@ -194,6 +194,7 @@ github_refused_no_room = "Il n'y a pas assez de place sur cet ordinateur : il fa
 github_row = "Mises à jour depuis GitHub"
 source_row = "Mises à jour depuis %{source}"
 source_box_apps = "%{source} · %{count} apps"
+source_box_one_app = "%{source} · 1 app"
 source_box_which = "Quelle app ?"
 source_box_which_help = "Sidelight la tient à jour depuis cette source."
 source_box_search = "Rechercher parmi %{count} apps"

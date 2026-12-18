@@ -194,6 +194,7 @@ github_refused_no_room = "このコンピュータには空き容量が足りま
 github_row = "GitHubからアップデート"
 source_row = "%{source}からアップデート"
 source_box_apps = "%{source} · %{count}個のApp"
+source_box_one_app = "%{source} · 1個のApp"
 source_box_which = "どのAppにしますか？"
 source_box_which_help = "Sidelightがこのソースから最新の状態に保ちます。"
 source_box_search = "%{count}個のAppを検索"

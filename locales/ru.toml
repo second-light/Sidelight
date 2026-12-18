@@ -194,6 +194,7 @@ github_refused_no_room = "На этом компьютере не хватает
 github_row = "Обновления с GitHub"
 source_row = "Обновления из источника %{source}"
 source_box_apps = "%{source} · приложений: %{count}"
+source_box_one_app = "%{source} · 1 приложение"
 source_box_which = "Какое приложение?"
 source_box_which_help = "Sidelight будет обновлять его из этого источника."
 source_box_search = "Поиск по приложениям (%{count})"
