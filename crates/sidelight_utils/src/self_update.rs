@@ -50,7 +50,7 @@ impl Source {
 
     /// Plain http only for a made-up release on this computer.
     fn on_this_computer(&self) -> bool {
-        self.latest.starts_with("http://127.0.0.1:")
+        crate::app_sources::on_this_computer(&self.latest)
     }
 }
 

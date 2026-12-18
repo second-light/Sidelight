@@ -118,9 +118,17 @@ pub enum BadLink {
     PlainHttp,
 }
 
-/// A made-up source or file served on this computer (tests) may use plain http.
-fn on_this_computer(url: &str) -> bool {
-    url.starts_with("http://127.0.0.1:")
+/// A made-up source or file served on this computer may use plain http, in tests and test builds only: the
+/// address's host is exactly 127.0.0.1, with no name or password in front (`http://127.0.0.1:1@elsewhere/` is not).
+pub(crate) fn on_this_computer(url: &str) -> bool {
+    let testing = cfg!(test) || option_env!("SIDELIGHT_TEST_SWITCHES").is_some();
+    testing
+        && reqwest::Url::parse(url).is_ok_and(|u| {
+            u.scheme() == "http"
+                && u.host_str() == Some("127.0.0.1")
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
 }
 
 /// Sorts a pasted link: a GitHub page (`github.com/<owner>/<name>`, or `<owner>/<name>` alone), or any other
@@ -254,9 +262,10 @@ fn sha256(v: &Value) -> Option<[u8; 32]> {
 /// A file address Sidelight will download: `https`, and not a page on Patreon (where only supporters get it).
 fn download(v: &Value) -> Option<String> {
     let url = text(v)?;
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| on_this_computer(&url).then_some(&url[7..]))?;
+    let rest = url.strip_prefix("https://").or_else(|| {
+        url.strip_prefix("http://")
+            .filter(|_| on_this_computer(&url))
+    })?;
     let host = rest
         .split(['/', '?', '#'])
         .next()
@@ -671,6 +680,11 @@ mod tests {
             link_kind("http://127.0.0.1:8123/s.json"),
             source("http://127.0.0.1:8123/s.json")
         );
+        assert_eq!(
+            link_kind("http://127.0.0.1:1@example.com/s.json"),
+            Err(BadLink::PlainHttp),
+            "127.0.0.1 only as the host, not as a name in front of another"
+        );
         for bad in [
             "",
             "two words",
@@ -679,6 +693,26 @@ mod tests {
             "https://localhost/s.json",
         ] {
             assert_eq!(link_kind(bad), Err(BadLink::NotALink), "{bad}");
+        }
+    }
+
+    #[test]
+    fn short_odd_and_disguised_addresses_are_left_out() {
+        for odd in [
+            "none",
+            "-",
+            "1.png",
+            "アイコン",
+            "http://127.0.0.1:1@example.com/a.ipa",
+        ] {
+            let source = read_source(
+                &serde_json::to_vec(&json!({ "name": "S", "apps": [{ "bundleIdentifier": "a",
+                    "iconURL": odd, "versions": [{ "version": "1.0", "downloadURL": odd }] }] }))
+                .unwrap(),
+            );
+            let app = &source.expect(odd).apps[0];
+            assert_eq!(app.icon, None, "{odd}");
+            assert!(app.versions.iter().all(|v| v.iphone.is_none()), "{odd}");
         }
     }
 
