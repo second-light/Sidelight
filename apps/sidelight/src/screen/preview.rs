@@ -157,8 +157,9 @@ impl Sidelight {
                 .map(|on| super::sidestore::PhoneSteps {
                     tablet: on.starts_with("ipad"),
                     developer_mode: Some(on.ends_with("-dev")),
+                    udid: String::new(),
                 });
-        if steps.is_some_and(|s| s.tablet) {
+        if steps.as_ref().is_some_and(|s| s.tablet) {
             self.selected_device = self.devices.get(1).cloned();
         }
         if let Some(device) = &self.selected_device {

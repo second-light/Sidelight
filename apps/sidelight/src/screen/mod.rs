@@ -1075,17 +1075,9 @@ impl Sidelight {
                 |done| Message::GitHubLink(github_link::Message::Done(done)),
                 |got| Message::GitHubLink(github_link::Message::Downloaded(got)),
             ),
-            Action::OpenFile(file) => task(
-                Threads::One,
-                move || async move {
-                    // The app is copied into its own work folder, so the download can go at once.
-                    let app =
-                        sidelight_utils::Package::new(file.clone()).map_err(|e| e.to_string());
-                    crate::app_updates::let_go(&file);
-                    app
-                },
-                |app| Message::GitHubLink(Box::Opened(app)),
-            ),
+            Action::OpenFile(file) => {
+                open_download(file, |app| Message::GitHubLink(Box::Opened(app)))
+            }
             Action::Open(app, follow) => {
                 self.github_link = None;
                 let task = self.open_app(app);
@@ -1107,29 +1099,36 @@ impl Sidelight {
         let Some(device) = self.selected_device.clone().filter(phone_or_ipad) else {
             return Task::none();
         };
-        let open = sidestore::SideStoreBox::new(top_bar::name(&device), device.tablet);
+        let udid = device.udid.clone();
+        let open = sidestore::SideStoreBox::new(top_bar::name(&device), device.tablet, udid);
         let page = open.page();
         self.sidestore = Some(open);
         task(
             Threads::One,
             move || async move {
+                // A device that doesn't answer (asleep on Wi-Fi) counts as not known.
+                let wait = std::time::Duration::from_secs(10);
                 let reader = crate::app_updates::reader();
                 let (read, installed, developer_mode) = tokio::join!(
                     reader.releases(&page),
-                    device.sidestore(),
-                    device.developer_mode()
+                    tokio::time::timeout(wait, device.sidestore()),
+                    tokio::time::timeout(wait, device.developer_mode())
                 );
-                let installed = installed.unwrap_or_else(|e| {
-                    log::warn!("SideStore: the device's apps weren't read: {e}");
-                    None
-                });
+                let installed = match installed {
+                    Ok(Ok(installed)) => installed,
+                    Ok(Err(e)) => {
+                        log::warn!("SideStore: the device's apps weren't read: {e}");
+                        None
+                    }
+                    Err(_) => None,
+                };
                 let found = sidestore::Found {
                     installed,
-                    developer_mode,
+                    developer_mode: developer_mode.ok().flatten(),
                 };
-                (read, found)
+                (read, found, device.udid)
             },
-            |(read, found)| Message::SideStore(sidestore::Message::Read(read, found)),
+            |(read, found, udid)| Message::SideStore(sidestore::Message::Read(read, found, udid)),
         )
     }
 
@@ -1138,8 +1137,18 @@ impl Sidelight {
     fn on_sidestore(&mut self, message: sidestore::Message) -> Task<Message> {
         use crate::background::{Threads, task};
         use sidestore::{Action, Message as Box};
-        let Some(open) = &mut self.sidestore else {
-            return Task::none(); // a download's last word after Cancel
+        let chosen = self.selected_device.as_ref().map(|d| d.udid.as_str());
+        let (open, message) = match &mut self.sidestore {
+            // Everything goes to the device the box was opened for: another chosen since closes it.
+            Some(open) if chosen != Some(open.udid.as_str()) => (open, Box::Cancel),
+            Some(open) => (open, message),
+            None => {
+                // A download's last word after Cancel.
+                if let Box::Downloaded(Ok(file)) = message {
+                    crate::app_updates::let_go(&file);
+                }
+                return Task::none();
+            }
         };
         match open.update(message, crate::app_updates::room) {
             Action::Nothing => Task::none(),
@@ -1150,22 +1159,23 @@ impl Sidelight {
                 |done| Message::SideStore(Box::Done(done)),
                 |got| Message::SideStore(Box::Downloaded(got)),
             ),
-            Action::OpenFile(file) => task(
-                Threads::One,
-                move || async move {
-                    let app =
-                        sidelight_utils::Package::new(file.clone()).map_err(|e| e.to_string());
-                    crate::app_updates::let_go(&file);
-                    app
-                },
-                |app| Message::SideStore(Box::Opened(app)),
-            ),
+            Action::OpenFile(file) => {
+                open_download(file, |app| Message::SideStore(Box::Opened(app)))
+            }
             Action::Install(app, follow, steps) => {
                 self.sidestore = None;
                 let opening = self.open_app(app);
-                if let Screen::Install(page) = &mut self.screen {
-                    page.github_from(follow);
-                    page.phone_steps = steps;
+                let Screen::Install(page) = &mut self.screen else {
+                    return opening;
+                };
+                page.github_from(follow);
+                page.phone_steps = steps;
+                // Straight on, unless the install page would grey Install out; then it says why.
+                let Screen::Install(page) = &self.screen else {
+                    return opening;
+                };
+                if page.blocked(&self.sign_with_row(page)) {
+                    return opening;
                 }
                 let install = Message::Install(package::Message::RequestInstallation);
                 opening.chain(Task::done(install))
@@ -1747,6 +1757,22 @@ fn source_icons(
 /// An iPhone or iPad: what Install SideStore is for.
 fn phone_or_ipad(device: &Device) -> bool {
     !device.is_mac && !device.apple_tv
+}
+
+/// A downloaded app opened, copied into its own work folder so the download can go at once.
+fn open_download(
+    file: std::path::PathBuf,
+    opened: fn(Result<sidelight_utils::Package, String>) -> Message,
+) -> Task<Message> {
+    crate::background::task(
+        crate::background::Threads::One,
+        move || async move {
+            let app = sidelight_utils::Package::new(file.clone()).map_err(|e| e.to_string());
+            crate::app_updates::let_go(&file);
+            app
+        },
+        opened,
+    )
 }
 
 /// A checksummed download into App Updates' folder, its bytes so far as `done` and its end as `finished`.

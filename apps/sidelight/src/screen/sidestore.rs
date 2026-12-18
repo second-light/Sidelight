@@ -10,12 +10,12 @@ use iced::{Center, Element, Fill, Padding, padding};
 use rust_i18n::t;
 use sidelight_utils::SignerApp;
 use sidelight_utils::github_releases::{
-    GhRelease, Page, ReadError, Releases, offer, page_from_link,
+    GhRelease, Page, ReadError, Releases, offer, page_from_link, shape,
 };
 use sidelight_utils::self_update::Download;
 use sidelight_utils::{Package, PlistInfoTrait};
 
-use super::github_link::{FollowSetup, Origin, mb};
+use super::github_link::{FollowSetup, Origin, download_row, mb};
 use super::parts::{self, choices, lined, words};
 use crate::appearance::{self, INTER_MEDIUM, Look, Symbol};
 
@@ -38,7 +38,8 @@ pub struct Found {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Read(Result<Releases, ReadError>, Found),
+    /// The page and what's on the device, for the device with this ID.
+    Read(Result<Releases, ReadError>, Found, String),
     Install,
     SendPairing,
     Done(u64),
@@ -84,9 +85,10 @@ enum Against {
 #[derive(Debug, Clone)]
 pub struct SideStoreBox {
     pub stage: Stage,
-    /// The device as the device menu names it, and whether it's an iPad.
+    /// The device as the device menu names it, whether it's an iPad, and its ID: everything goes to that device.
     device: String,
     tablet: bool,
+    pub udid: String,
     page: Page,
     release: Option<GhRelease>,
     found: Found,
@@ -94,10 +96,13 @@ pub struct SideStoreBox {
     going: Arc<AtomicBool>,
 }
 
-/// A version's first three numbers ("0.7.0-20260911.328+6032424a" is 0.7.0); SideStore's tags and its own version
+/// A version's first three numbers ("v0.7.0-20260911.328+6032424a" is 0.7.0); SideStore's tags and its own version
 /// differ after them.
 fn short(version: &str) -> Vec<u64> {
-    let mut numbers: Vec<u64> = version
+    let from = version
+        .find(|c: char| c.is_ascii_digit())
+        .unwrap_or(version.len());
+    let mut numbers: Vec<u64> = version[from..]
         .split(|c: char| !c.is_ascii_digit())
         .take_while(|run| !run.is_empty())
         .filter_map(|run| run.parse().ok())
@@ -115,13 +120,39 @@ fn shown(version: &str) -> String {
         .join(".")
 }
 
+/// The newest Stable release with its SideStore file, or why there's none. Its Nightly can't read a pairing file put
+/// in from a computer yet, and a release whose tag has no version number isn't taken.
+fn stable(read: &Releases) -> (Option<GhRelease>, Option<String>) {
+    let Some(offered) = offer(&read.list, false).filter(|o| !o.tests_only) else {
+        return (None, Some(t!("github_refused_no_app").into()));
+    };
+    let mut release = offered.release.clone();
+    let ours = |name: &str| shape(name) == shape("SideStore.ipa");
+    let file = match release.apps.as_slice() {
+        [one] => Some(one.clone()),
+        apps => apps.iter().find(|a| ours(&a.name)).cloned(),
+    };
+    let numbered = release.tag.contains(|c: char| c.is_ascii_digit());
+    match file {
+        Some(file) if numbered => {
+            release.apps = vec![file];
+            (Some(release), None)
+        }
+        None if release.unchecked.iter().any(|name| ours(name)) => {
+            (None, Some(t!("github_refused_no_checksum").into()))
+        }
+        _ => (None, Some(t!("github_refused_no_app").into())),
+    }
+}
+
 impl SideStoreBox {
     /// The box, reading SideStore's releases and the device: `page()` is what to read.
-    pub fn new(device: String, tablet: bool) -> Self {
+    pub fn new(device: String, tablet: bool, udid: String) -> Self {
         Self {
             stage: Stage::Reading,
             device,
             tablet,
+            udid,
             page: page_from_link(PAGE).expect("SideStore's page"),
             release: None,
             found: Found::default(),
@@ -162,24 +193,20 @@ impl SideStoreBox {
 
     pub fn update(&mut self, message: Message, free_space: impl Fn() -> Option<u64>) -> Action {
         match message {
-            Message::Read(Ok(read), found) => {
-                self.page = read.moved_to.unwrap_or(self.page.clone());
+            Message::Read(read, found, udid)
+                if self.stage == Stage::Reading && udid == self.udid =>
+            {
                 self.found = found;
                 self.stage = Stage::Ready;
-                // Stable only (its Nightly can't read a pairing file put in from a computer yet).
-                self.release = offer(&read.list, false)
-                    .filter(|o| !o.tests_only)
-                    .map(|o| o.release.clone())
-                    .filter(|r| r.apps.len() == 1);
-                if self.release.is_none() {
-                    self.refusal = Some(t!("github_refused_no_app").into());
+                match read {
+                    Ok(read) => {
+                        (self.release, self.refusal) = stable(&read);
+                        self.page = read.moved_to.unwrap_or(self.page.clone());
+                    }
+                    Err(why) => self.refusal = Some(super::github_link::refusal(&why)),
                 }
             }
-            Message::Read(Err(why), found) => {
-                self.found = found;
-                self.stage = Stage::Ready;
-                self.refusal = Some(super::github_link::refusal(&why));
-            }
+            Message::Read(..) => {}
             Message::Install if self.stage == Stage::Ready => {
                 let Some(file) = self.release.as_ref().and_then(|r| r.apps.first()) else {
                     return Action::Nothing;
@@ -211,10 +238,13 @@ impl SideStoreBox {
                     *done = now;
                 }
             }
+            // Only the download this box started can still be running (a new box needs its own Read first).
             Message::Downloaded(got) => match got {
                 Ok(file) => return Action::OpenFile(file),
                 Err(why) => (self.stage, self.refusal) = (Stage::Ready, Some(why)),
             },
+            Message::Opened(_) if !matches!(self.stage, Stage::Downloading { .. }) => {}
+            Message::Sent(_) if self.stage != Stage::Sending => {}
             Message::Opened(Ok(app)) => {
                 if SignerApp::from_bundle_identifier(app.get_bundle_identifier())
                     != SignerApp::SideStore
@@ -226,6 +256,7 @@ impl SideStoreBox {
                 let steps = (self.against() == Against::Missing).then(|| PhoneSteps {
                     tablet: self.tablet,
                     developer_mode: self.found.developer_mode,
+                    udid: self.udid.clone(),
                 });
                 return match self.setup() {
                     Some(setup) => Action::Install(app, setup, steps),
@@ -269,8 +300,7 @@ impl SideStoreBox {
             Stage::Reading => (t!("github_box_reading").to_string(), None),
             Stage::Ready => {
                 body = body.push(self.release_card(look, against));
-                let pairing = matches!(against, Against::Older | Against::Same | Against::Newer);
-                if pairing {
+                if self.found.installed.is_some() {
                     body = body.push(
                         column![
                             parts::small(
@@ -307,26 +337,7 @@ impl SideStoreBox {
                 )
             }
             Stage::Downloading { done, total } => {
-                let part = match total {
-                    0 => 0.0,
-                    total => *done as f32 / *total as f32,
-                };
-                body = body.push(
-                    column![
-                        row![
-                            lined(words("SideStore.ipa", appearance::TEXT, look.text))
-                                .font(INTER_MEDIUM),
-                            words(
-                                t!("github_box_of", done = mb(*done), total = mb(*total)),
-                                appearance::TEXT_HELP,
-                                look.dim
-                            ),
-                        ]
-                        .align_y(Center),
-                        parts::progress(look, part, Fill, 6.0),
-                    ]
-                    .spacing(8),
-                );
+                body = body.push(download_row(look, "SideStore.ipa".into(), *done, *total));
                 (t!("github_box_downloading").to_string(), None)
             }
             Stage::Sending => {
@@ -378,38 +389,42 @@ impl SideStoreBox {
 
     /// The release offered (name, Stable, day and size) and, under it, what's on the device now.
     fn release_card(&self, look: Look, against: Against) -> Element<'_, Message> {
-        let Some(release) = &self.release else {
-            return Space::new().into();
-        };
-        let size = release.apps.first().map_or(0, |a| a.file.size);
-        let mut card = column![
-            words(
-                t!("sidestore_release", version = shown(&release.tag)),
-                appearance::TEXT,
-                look.text
-            )
-            .font(INTER_MEDIUM),
-            lined(words(
-                t!(
-                    "sidestore_stable",
-                    date = super::github_link::day(&release.published),
-                    size = mb(size)
-                ),
-                appearance::TEXT_HELP,
-                look.dim
-            )),
-        ]
-        .spacing(3);
+        let mut card = Column::new().spacing(3);
+        if let Some(release) = &self.release {
+            let size = release.apps.first().map_or(0, |a| a.file.size);
+            card = card
+                .push(
+                    words(
+                        t!("sidestore_release", version = shown(&release.tag)),
+                        appearance::TEXT,
+                        look.text,
+                    )
+                    .font(INTER_MEDIUM),
+                )
+                .push(lined(words(
+                    t!(
+                        "sidestore_stable",
+                        date = super::github_link::day(&release.published),
+                        size = mb(size)
+                    ),
+                    appearance::TEXT_HELP,
+                    look.dim,
+                )));
+        }
         if let Some((_, on)) = &self.found.installed {
             let key = match against {
                 Against::Same => "sidestore_on_device_newest",
                 _ => "sidestore_on_device",
             };
             let line = t!(key, device = self.device.as_str(), version = shown(on));
+            let gap = if self.release.is_some() { 6 } else { 0 };
             card = card.push(
                 container(lined(words(line, appearance::TEXT_HELP, look.text)))
-                    .padding(padding::top(6)),
+                    .padding(padding::top(gap)),
             );
+        }
+        if self.release.is_none() && self.found.installed.is_none() {
+            return Space::new().into();
         }
         container(card)
             .width(Fill)
@@ -423,7 +438,7 @@ impl SideStoreBox {
     pub fn preview(device: String, tablet: bool) -> Option<Self> {
         option_env!("SIDELIGHT_TEST_SWITCHES")?;
         let state = std::env::var("SIDELIGHT_PREVIEW_SIDESTORE").ok()?;
-        let mut b = Self::new(device, tablet);
+        let mut b = Self::new(device, tablet, String::new());
         let release = GhRelease {
             tag: "0.7.0-alpha".into(),
             published: "2026-09-15".into(),
@@ -468,11 +483,13 @@ impl SideStoreBox {
 }
 
 /// What's left on the phone after SideStore's first install, shown on the finished page.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PhoneSteps {
     pub tablet: bool,
     /// None: the system has no Developer Mode, or didn't say; the step shows unless it's known to be on.
     pub developer_mode: Option<bool>,
+    /// The device they're for: an install that goes to another device doesn't show them.
+    pub udid: String,
 }
 
 impl PhoneSteps {
@@ -535,12 +552,12 @@ mod tests {
             list,
             moved_to: None,
         };
-        b.update(Message::Read(Ok(read), found), || None);
+        b.update(Message::Read(Ok(read), found, "UDID".into()), || None);
     }
 
     #[test]
     fn stable_is_offered_never_nightly() {
-        let mut b = SideStoreBox::new("iPad".into(), true);
+        let mut b = SideStoreBox::new("iPad".into(), true, "UDID".into());
         read(
             &mut b,
             vec![release("nightly", true), release("0.7.0-alpha", false)],
@@ -555,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_page_with_only_test_versions_offers_nothing() {
-        let mut b = SideStoreBox::new("iPad".into(), true);
+        let mut b = SideStoreBox::new("iPad".into(), true, "UDID".into());
         read(&mut b, vec![release("nightly", true)], None);
         assert!(b.release.is_none());
         assert!(b.refusal.is_some());
@@ -570,13 +587,14 @@ mod tests {
         assert_eq!(shown("0.7.0-20260911.328+6032424a"), "0.7.0");
         assert_eq!(shown("0.7.0-alpha"), "0.7.0");
         assert_eq!(shown("0.6"), "0.6.0");
+        assert_eq!(shown("v0.7.1"), "0.7.1");
         for (on, against) in [
             (None, Against::Missing),
             (Some("0.6.3"), Against::Older),
             (Some("0.7.0-20260911.328+6032424a"), Against::Same),
             (Some("0.7.1"), Against::Newer),
         ] {
-            let mut b = SideStoreBox::new("iPhone".into(), false);
+            let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
             read(&mut b, vec![release("0.7.0-alpha", false)], on);
             assert_eq!(b.against(), against, "{on:?}");
         }
@@ -584,13 +602,13 @@ mod tests {
 
     #[test]
     fn the_pairing_file_goes_only_to_a_copy_on_the_device() {
-        let mut b = SideStoreBox::new("iPhone".into(), false);
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
         read(&mut b, vec![release("0.7.0-alpha", false)], None);
         assert!(matches!(
             b.update(Message::SendPairing, || None),
             Action::Nothing
         ));
-        let mut b = SideStoreBox::new("iPhone".into(), false);
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
         read(&mut b, vec![release("0.7.0-alpha", false)], Some("0.6.3"));
         match b.update(Message::SendPairing, || None) {
             Action::SendPairing(id) => assert_eq!(id, "com.SideStore.SideStore.ABCDE12345"),
@@ -602,7 +620,7 @@ mod tests {
 
     #[test]
     fn install_needs_room_for_twice_the_file() {
-        let mut b = SideStoreBox::new("iPhone".into(), false);
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
         read(&mut b, vec![release("0.7.0-alpha", false)], None);
         assert!(matches!(
             b.update(Message::Install, || Some(50_000_000)),
@@ -621,6 +639,7 @@ mod tests {
             PhoneSteps {
                 tablet: true,
                 developer_mode,
+                udid: String::new(),
             }
             .steps()
             .len()
@@ -631,11 +650,88 @@ mod tests {
         let qr: Vec<bool> = PhoneSteps {
             tablet: false,
             developer_mode: Some(true),
+            udid: String::new(),
         }
         .steps()
         .into_iter()
         .map(|(_, qr)| qr)
         .collect();
         assert_eq!(qr, [false, true, false, false]);
+    }
+
+    #[test]
+    fn a_new_pairing_file_can_go_even_when_github_cant_be_read() {
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
+        let found = Found {
+            installed: Some(("com.SideStore.SideStore".into(), "0.6.3".into())),
+            developer_mode: None,
+        };
+        b.update(
+            Message::Read(
+                Err(ReadError::Unreachable("offline".into())),
+                found,
+                "UDID".into(),
+            ),
+            || None,
+        );
+        assert!(b.release.is_none());
+        assert!(matches!(
+            b.update(Message::SendPairing, || None),
+            Action::SendPairing(_)
+        ));
+    }
+
+    #[test]
+    fn late_answers_change_nothing() {
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
+        // Another device's reading, from a box closed before this one opened.
+        let other = Releases {
+            list: vec![release("0.6.0", false)],
+            moved_to: None,
+        };
+        b.update(
+            Message::Read(Ok(other), Found::default(), "OTHER".into()),
+            || None,
+        );
+        assert_eq!(b.stage, Stage::Reading);
+        read(&mut b, vec![release("0.7.0-alpha", false)], None);
+        b.update(Message::Install, || None);
+        // A second reading while it downloads doesn't put the box back to the start.
+        read(&mut b, vec![release("0.7.0-alpha", false)], None);
+        assert!(matches!(b.stage, Stage::Downloading { .. }));
+        assert!(matches!(
+            b.update(Message::Sent(Ok(())), || None),
+            Action::Nothing
+        ));
+        assert!(matches!(b.stage, Stage::Downloading { .. }));
+    }
+
+    #[test]
+    fn the_sidestore_file_is_picked_and_a_tag_without_a_version_refused() {
+        let mut two = release("0.7.0-alpha", false);
+        let mut extra = two.apps[0].clone();
+        extra.name = "SideStore-LiveContainer.ipa".into();
+        two.apps.insert(0, extra);
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
+        read(&mut b, vec![two], None);
+        let picked = b
+            .release
+            .as_ref()
+            .map(|r| r.apps.iter().map(|a| a.name.clone()).collect());
+        assert_eq!(picked, Some(vec!["SideStore.ipa".to_string()]));
+
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
+        read(&mut b, vec![release("latest", false)], None);
+        assert!(b.release.is_none());
+
+        let mut unchecked = release("0.7.0-alpha", false);
+        unchecked.apps.clear();
+        unchecked.unchecked.push("SideStore.ipa".into());
+        let mut b = SideStoreBox::new("iPhone".into(), false, "UDID".into());
+        read(&mut b, vec![unchecked], None);
+        assert_eq!(
+            b.refusal.as_deref(),
+            Some(t!("github_refused_no_checksum").as_ref())
+        );
     }
 }

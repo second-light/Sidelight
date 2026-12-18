@@ -154,6 +154,33 @@ pub(super) fn day(published: &str) -> String {
     }
 }
 
+/// A file downloading: its name, how much of it is here, and a bar. A size the source didn't give leaves the bar
+/// empty while the megabytes count up.
+pub(super) fn download_row<'a, M: 'a>(
+    look: Look,
+    name: String,
+    done: u64,
+    total: u64,
+) -> Column<'a, M> {
+    let part = match total {
+        0 => 0.0,
+        total => done as f32 / total as f32,
+    };
+    let so_far = match total {
+        0 => mb(done),
+        _ => t!("github_box_of", done = mb(done), total = mb(total)).into(),
+    };
+    column![
+        row![
+            lined(words(name, appearance::TEXT, look.text)).font(INTER_MEDIUM),
+            words(so_far, appearance::TEXT_HELP, look.dim),
+        ]
+        .align_y(Center),
+        parts::progress(look, part, Fill, 6.0),
+    ]
+    .spacing(8)
+}
+
 /// Why a download of `size` can't start: no room on this computer for it and for unpacking it.
 pub(super) fn no_room(size: u64, free_space: impl Fn() -> Option<u64>) -> Option<String> {
     let needed = size.saturating_mul(2);
@@ -620,30 +647,7 @@ impl LinkBox {
                     ),
                 };
                 top = top.push(said(release.unwrap_or_default()));
-                // A size the source didn't give: the bar stays empty while the megabytes count up.
-                let part = match total {
-                    0 => 0.0,
-                    total => *done as f32 / *total as f32,
-                };
-                let going = column![
-                    row![
-                        lined(words(name.unwrap_or_default(), appearance::TEXT, look.text))
-                            .font(INTER_MEDIUM),
-                        words(
-                            match total {
-                                0 => mb(*done),
-                                _ => t!("github_box_of", done = mb(*done), total = mb(*total))
-                                    .into(),
-                            },
-                            appearance::TEXT_HELP,
-                            look.dim
-                        ),
-                    ]
-                    .align_y(Center),
-                    parts::progress(look, part, Fill, 6.0),
-                ]
-                .spacing(8);
-                body = body.push(going);
+                body = body.push(download_row(look, name.unwrap_or_default(), *done, *total));
                 (t!("github_box_downloading").to_string(), None)
             }
         };

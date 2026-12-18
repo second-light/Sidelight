@@ -441,6 +441,15 @@ impl PackageScreen {
         self.chosen_icon.clone().or_else(|| self.own_icon.clone())
     }
 
+    /// Your own certificate that can't sign for this device or app, which keeps Install greyed.
+    pub fn blocked(&self, sign_with: &SignWithRow) -> bool {
+        self.options.mode == SignerMode::Pem
+            && sign_with
+                .certificate
+                .as_ref()
+                .is_some_and(|c| c.refusal.is_some())
+    }
+
     /// `sign_with`: what it signs with, as the window works it out.
     pub fn view<'a>(
         &'a self,
@@ -469,9 +478,7 @@ impl PackageScreen {
         );
         let certificate = sign_with.certificate.as_ref();
         let options = standby(self.advanced, self.options(look, parts, pkg, certificate));
-        // Your own certificate that can't sign for this device or app keeps Install greyed.
-        let blocked = self.options.mode == SignerMode::Pem
-            && certificate.is_some_and(|c| c.refusal.is_some());
+        let blocked = self.blocked(sign_with);
         column![
             stack![basic, options].width(Fill).height(Fill),
             gutter(more_label(look, parts)),

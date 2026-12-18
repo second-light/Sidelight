@@ -281,7 +281,11 @@ impl Sidelight {
         let apple_id_signed = options.mode == SignerMode::Pem && account.is_some();
         let progress =
             progress::ProgressScreen::started(shown, name, icon, device.clone(), apple_id_signed)
-                .with_phone_steps(page.phone_steps);
+                .with_phone_steps(
+                    page.phone_steps
+                        .clone()
+                        .filter(|s| device.as_ref().is_some_and(|d| d.udid == s.udid)),
+                );
         if let Screen::Install(page) =
             std::mem::replace(&mut self.screen, Screen::Progress(progress))
         {
