@@ -6,8 +6,10 @@ Newest first. Most entries link to the document that explains how the change wor
 
 ### Fixed
 - **The Linux AppImage closed as soon as it opened on X11 desktops without `libxkbcommon-x11`** (a bare Ubuntu 22.04,
-  minimal Xfce or MATE installs). The AppImage now carries every library the window opens while running that a
-  system may lack, found by name in the program as it's built, and the build stops if one is ever missing.
+  minimal Xfce or MATE installs, and the minimal Debian 12, Fedora 44, Arch and Ubuntu 24.04 desktops tried). The
+  AppImage now carries every library the window opens while running that a system may lack, found by name in the
+  program as it's built, and the build stops if one is ever missing. Its keyboard library is a current release
+  (libxkbcommon 1.13.3), so it reads newer systems' keyboard data too.
   ([troubleshooting.md](docs/troubleshooting.md))
 
 ## [1.2.0] - 2026-12-19

@@ -15,14 +15,16 @@ The release workflow (`.github/workflows/release.yml`) is the reference for ever
 - **macOS:** Xcode or its Command Line Tools (`codesign`, `lipo`, `strip`).
 - **Windows:** NSIS (`makensis`) for the installer, plus `make` and a POSIX shell (Git for Windows' bash is enough).
 - **Linux:** `usbmuxd` at run time; the AppImage carries the libraries the window opens while running (its
-  keyboard's `libxkbcommon` and `libxkbcommon-x11` among them: `tools/appimage-libraries.sh`), so a program built
+  keyboard's `libxkbcommon` and `libxkbcommon-x11`, built from a fixed release by the Makefile, as the build
+  machine's own is older than many systems' keyboard data: `tools/appimage-libraries.sh`), so a program built
   without it needs those on an X11 desktop. Files are
   chosen in the desktop's own picker, through `xdg-desktop-portal` or `zenity`, or in GTK's where it has neither
   (`apps/sidelight/src/picker.rs`; the AppImage carries the GTK 3 settings descriptions that picker needs, for systems
   without GTK 3, compiled by `glib-compile-schemas` from `libglib2.0-dev`). To build
   (Ubuntu or Debian):
   `sudo apt-get install libclang-dev pkg-config libgtk-3-dev libpng-dev libjpeg-dev libgl1-mesa-dev libglu1-mesa-dev
-  libxkbcommon-dev libxkbcommon-x11-0 libexpat1-dev libtiff-dev libglib2.0-dev libsecret-1-dev`
+  libxkbcommon-dev libxcb-xkb-dev bison ninja-build libexpat1-dev libtiff-dev libglib2.0-dev libsecret-1-dev`
+  (the last three build the AppImage's own libxkbcommon)
 
 ## macOS
 ```sh
