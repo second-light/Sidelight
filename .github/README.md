@@ -404,13 +404,10 @@ just for that.
 > separate one just for sideloading. Too many failed sign-ins in a short time will get an account locked by Apple. If
 > that happens, stop trying and unlock it at iforgot.apple.com.
 
-### No certificate to buy
-
-Most people pay for a certificate or a developer account just to get past the free Apple ID's 7 days. You don't need
-to: Auto Refresh and Refresh from anywhere renew your apps before the 7 days are up, so with a free Apple ID your apps
-just keep working. There's nothing to pay Apple, and no shared certificate that can get revoked and take every app it
-signed down with it. All it needs is your computer left on with Sidelight running, Tailscale set up once, and your
-phone on Wi-Fi.
+> [!TIP]
+> **No certificate to buy.** With a free Apple ID, Auto Refresh and Refresh from anywhere renew your apps before the 7
+> days are up, so they just keep working. There's nothing to pay and no shared certificate that can get revoked. All it
+> needs is your computer on with Sidelight running, Tailscale set up once, and your phone on Wi-Fi.
 
 ## Privacy
 
