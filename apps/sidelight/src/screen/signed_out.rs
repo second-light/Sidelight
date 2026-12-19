@@ -22,6 +22,13 @@ pub(crate) fn window_open() -> bool {
     WINDOW_OPEN.load(Ordering::Relaxed)
 }
 
+/// An Apple ID marked away from the window: the saved settings read again at the window's next step.
+static MARKED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn marked() {
+    MARKED.store(true, Ordering::Relaxed);
+}
+
 impl Sidelight {
     /// The box for the first Apple ID that needs signing in again, unless put off or a sign-in window is open.
     pub(super) fn offer_sign_in_again(&mut self) {
@@ -30,6 +37,9 @@ impl Sidelight {
             self.put_off.clear();
             self.sign_in_again = None;
             return;
+        }
+        if MARKED.swap(false, Ordering::Relaxed) {
+            self.store = Some(super::saved_settings());
         }
         let Some(store) = &self.store else { return };
         if self

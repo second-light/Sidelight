@@ -900,6 +900,7 @@ pub(crate) fn note_sign_in_ended(store_path: &Path, account: &str) {
     match marked {
         Ok(true) => {
             log::warn!("Apple has ended the saved sign-in of {account}");
+            crate::screen::marked();
             if !crate::screen::window_open() {
                 notice(&t!("notice_sign_in_ended", account = account));
             }

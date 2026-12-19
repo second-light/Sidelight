@@ -42,7 +42,7 @@ pub(crate) mod settings;
 mod settings_actions;
 pub(crate) mod sidestore;
 mod signed_out;
-pub(crate) use signed_out::window_open;
+pub(crate) use signed_out::{marked, window_open};
 mod top_bar;
 mod trust;
 mod tv_pairing;
@@ -103,7 +103,8 @@ fn poll_ticks(secs: &u64) -> futures::channel::mpsc::UnboundedReceiver<Message> 
 /// button or menu item its word names does (`settings`, `on`, `off`, `check`, `sign-out`, `end`, `add-tv`,
 /// `code <digits>`, `pair`, `open <app file>`, `auto-refresh`, `install`, `refresh <udid> <kept app>`,
 /// `choose-tv <udid>`, `choose <udid>`, `update`, `later`, `sign-in`, `email`, `password`, `next`, `github <link>`,
-/// `github-next`, `github-cancel`, `check-now`, `notice <words>`, `sidestore…`, `shot <file>`: the window's picture).
+/// `github-next`, `github-cancel`, `check-now`, `notice <words>`, `sidestore…`, `again` and `put-off` (the ended
+/// sign-in's box), `shot <file>`: the window's picture).
 fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Message> {
     let (tx, rx) = futures::channel::mpsc::unbounded();
     let path = path.clone();
@@ -168,6 +169,8 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                     "end" => Message::TestScrollEnd,
                     "update" => Message::Update(update::Message::Update),
                     "later" => Message::Update(update::Message::Later),
+                    "again" => Message::SignInAgain(true),
+                    "put-off" => Message::SignInAgain(false),
                     "sign-in" => Message::TestSignIn(None),
                     "email" => Message::TestSignIn(Some(login_window::Message::Email(rest.into()))),
                     "password" => {
