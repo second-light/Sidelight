@@ -714,26 +714,36 @@ fn no_mac_swap_starts_once_quitting() {
     assert_eq!(which(&app), "new");
 }
 
-/// The administrator's swap run as this user, its `rm` failing on `fail_rm` once that exists.
+/// The administrator's swap run as this user, made by `made_by`; each `(tool, path)` in `fail` makes that tool
+/// (`rm` or `mv`) fail on the path once it exists, and `chown` (root's alone) does nothing.
 #[cfg(target_os = "macos")]
-fn admin_swap(app: &Path, new: &Path, fail_rm: Option<&Path>) -> bool {
+fn admin_swap(app: &Path, new: &Path, made_by: &str, fail: &[(&str, &Path)]) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let tools = Scratch::new();
-    let rm = tools.0.join("rm");
-    let fail = fail_rm.map(|p| p.display().to_string()).unwrap_or_default();
-    let shim = format!(
-        "#!/bin/sh\nfor a; do [ \"$a\" = '{fail}' ] && [ -e \"$a\" ] && exit 1; done\nexec /bin/rm \"$@\"\n"
-    );
-    fs::write(&rm, shim).unwrap();
-    fs::set_permissions(&rm, fs::Permissions::from_mode(0o755)).unwrap();
+    for tool in ["rm", "mv", "chown"] {
+        let mut shim = String::from("#!/bin/sh\nfor a; do case \"$a\" in");
+        for (_, path) in fail.iter().filter(|(t, _)| *t == tool) {
+            shim += &format!(" '{}') [ -e \"$a\" ] && exit 1;;", path.display());
+        }
+        shim += " esac; done\n";
+        if tool != "chown" {
+            shim += "exec \"/bin/${0##*/}\" \"$@\"\n";
+        }
+        fs::write(tools.0.join(tool), shim).unwrap();
+        fs::set_permissions(tools.0.join(tool), fs::Permissions::from_mode(0o755)).unwrap();
+    }
     std::process::Command::new("/bin/sh")
         .args(["-c", on_mac::AS_ADMIN, "sh"])
         .args([app, &app.with_file_name(".Sidelight-old-1.app"), new])
+        .arg(made_by)
         .env("PATH", format!("{}:/usr/bin:/bin", tools.0.display()))
         .status()
         .unwrap()
         .success()
 }
+
+#[cfg(target_os = "macos")]
+const OURS: &str = "=identifier \"x.test\"";
 
 /// The old app in a folder, and a new one, signed, in a work folder of its own, as the administrator's swap finds them.
 #[cfg(target_os = "macos")]
@@ -742,7 +752,7 @@ fn admin_pair(folder: &Scratch, work: &Scratch) -> (PathBuf, PathBuf) {
     whole_app(&app, "old");
     whole_app(&new, "new");
     let signed = std::process::Command::new("/usr/bin/codesign")
-        .args(["-s", "-"])
+        .args(["-s", "-", "-i", "x.test"])
         .arg(&new)
         .status()
         .unwrap();
@@ -755,7 +765,7 @@ fn admin_pair(folder: &Scratch, work: &Scratch) -> (PathBuf, PathBuf) {
 fn the_admin_swap_puts_the_new_app_in_place() {
     let (folder, work) = (Scratch::new(), Scratch::new());
     let (app, new) = admin_pair(&folder, &work);
-    assert!(admin_swap(&app, &new, None));
+    assert!(admin_swap(&app, &new, OURS, &[]));
     assert_eq!(names(&folder.0), ["Sidelight.app"]);
     assert_eq!(which(&app), "new");
 }
@@ -766,7 +776,10 @@ fn the_admin_swap_is_done_once_the_new_app_is_in_place() {
     let (folder, work) = (Scratch::new(), Scratch::new());
     let (app, new) = admin_pair(&folder, &work);
     let old = folder.0.join(".Sidelight-old-1.app");
-    assert!(admin_swap(&app, &new, Some(&old)), "the old copy stays");
+    assert!(
+        admin_swap(&app, &new, OURS, &[("rm", &old)]),
+        "the old copy stays"
+    );
     assert_eq!(which(&app), "new");
 }
 
@@ -777,7 +790,7 @@ fn the_admin_swap_never_puts_in_a_copy_that_isnt_whole() {
     let (app, new) = admin_pair(&folder, &work);
     // Changed since it was signed, as a copy cut short would be.
     fs::write(new.join("Contents/extra"), "x").unwrap();
-    assert!(!admin_swap(&app, &new, None));
+    assert!(!admin_swap(&app, &new, OURS, &[]));
     assert_eq!(names(&folder.0), ["Sidelight.app"]);
     assert_eq!(which(&app), "old");
 }
@@ -790,11 +803,66 @@ fn the_admin_swap_never_puts_the_app_inside_a_stale_old_copy() {
     let stale = folder.0.join(".Sidelight-old-1.app");
     whole_app(&stale, "stale");
     assert!(
-        !admin_swap(&app, &new, Some(&stale)),
+        !admin_swap(&app, &new, OURS, &[("rm", &stale)]),
         "the stale copy won't go"
     );
     assert_eq!(which(&app), "old");
     assert_eq!(names(&stale), ["Contents"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_admin_swap_refuses_an_app_made_by_anyone_else() {
+    let (folder, work) = (Scratch::new(), Scratch::new());
+    let (app, new) = admin_pair(&folder, &work);
+    assert!(!admin_swap(&app, &new, "=identifier \"other\"", &[]));
+    assert_eq!(names(&folder.0), ["Sidelight.app"]);
+    assert_eq!(which(&app), "old");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_admin_swap_whose_renames_fail_puts_the_app_back_and_leaves_nothing() {
+    let (folder, work) = (Scratch::new(), Scratch::new());
+    let (app, new) = admin_pair(&folder, &work);
+    let copy = folder.0.join(".Sidelight-update.app");
+    for fail in [&app, &copy] {
+        assert!(!admin_swap(&app, &new, OURS, &[("mv", fail)]));
+        assert_eq!(names(&folder.0), ["Sidelight.app"]);
+        assert_eq!(which(&app), "old");
+    }
+    // Nor can the app go back: both copies stay, the old one whole.
+    let old = folder.0.join(".Sidelight-old-1.app");
+    assert!(!admin_swap(
+        &app,
+        &new,
+        OURS,
+        &[("mv", &copy), ("mv", &old)]
+    ));
+    assert_eq!(which(&old), "old");
+    assert!(copy.exists() && !app.exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_password_box_gets_each_argument_as_it_is() {
+    let [first, ask, last] = on_mac::ASK_AS_ADMIN;
+    let (ask, asked) = ask.split_once(" with administrator privileges").unwrap();
+    assert_eq!(asked, " with prompt (item 6 of argv)");
+    let odd = [
+        "/A b/it's \"x\".app",
+        "$HOME `id`",
+        "c",
+        "=identifier \"d\"",
+    ];
+    let said = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", first, "-e", ask, "-e", last, "printf '%s|' \"$@\""])
+        .args(odd)
+        .arg("box words")
+        .output()
+        .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    assert_eq!(said.trim_end(), odd.join("|") + "|");
 }
 
 /// The tests that read what Quit tidies, one at a time: one of them sets the flag Quit reads.
@@ -811,9 +879,15 @@ fn quitting_during_the_admin_swap_tidies_nothing() {
         kind: Kind::Mac,
         place: app,
     };
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            on_mac::ADMIN_SWAP.store(false, Ordering::SeqCst);
+        }
+    }
+    let _clear = Clear;
     on_mac::ADMIN_SWAP.store(true, Ordering::SeqCst);
     drop(quitting(Some(&copy)));
-    on_mac::ADMIN_SWAP.store(false, Ordering::SeqCst);
     assert_eq!(
         names(&scratch.0),
         [".Sidelight-update.app", "Sidelight.app"]

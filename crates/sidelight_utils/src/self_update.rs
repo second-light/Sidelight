@@ -527,7 +527,7 @@ fn swapping() -> MutexGuard<'static, ()> {
     SWAPPING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// For Quit, held until exit: a swap under way finishes and none starts; then what an update left goes.
+/// For Quit, held until exit: a swap by renames under way finishes and none starts; then what an update left goes.
 pub fn quitting(copy: Option<&ThisCopy>) -> MutexGuard<'static, ()> {
     let held = swapping();
     #[cfg(target_os = "macos")]

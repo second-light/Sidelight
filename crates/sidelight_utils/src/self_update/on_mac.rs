@@ -135,15 +135,23 @@ pub(super) fn put_in_place_by(
 /// Set while the swap runs as root: no tidy then, as its copies aren't ours to judge.
 pub(super) static ADMIN_SWAP: AtomicBool = AtomicBool::new(false);
 
+/// `AS_ADMIN` run as root through macOS's own password box, with its arguments and then the box's words. They're
+/// passed as arguments, never put into the script.
+pub(super) const ASK_AS_ADMIN: [&str; 3] = [
+    "on run argv",
+    "do shell script \"/bin/sh -c \" & quoted form of (item 1 of argv) & \" sh \" & quoted form of (item 2 of argv) & \" \" & quoted form of (item 3 of argv) & \" \" & quoted form of (item 4 of argv) & \" \" & quoted form of (item 5 of argv) with administrator privileges with prompt (item 6 of argv)",
+    "end run",
+];
+
 fn as_admin(new: &Path, app: &Path, old: &Path, asking: &str) -> Result<(), UpdateError> {
-    // As root, through macOS's own password box. Paths are passed as arguments, never put into the script.
-    let script = [
-        "on run argv",
-        "do shell script \"/bin/sh -c \" & quoted form of (item 1 of argv) & \" sh \" & quoted form of (item 2 of argv) & \" \" & quoted form of (item 3 of argv) & \" \" & quoted form of (item 4 of argv) with administrator privileges with prompt (item 5 of argv)",
-        "end run",
-    ];
+    let (Some(id), Some(team)) = (read(app, "CFBundleIdentifier"), team(app)) else {
+        return Err(UpdateError::NotSidelight("this copy has no team".into()));
+    };
+    let made_by = format!(
+        "=identifier \"{id}\" and anchor apple generic and certificate leaf[subject.OU] = \"{team}\""
+    );
     let mut osascript = Command::new("/usr/bin/osascript");
-    for line in script {
+    for line in ASK_AS_ADMIN {
         osascript.args(["-e", line]);
     }
     let output = osascript
@@ -151,6 +159,7 @@ fn as_admin(new: &Path, app: &Path, old: &Path, asking: &str) -> Result<(), Upda
         .arg(app)
         .arg(old)
         .arg(new)
+        .arg(made_by)
         .arg(asking)
         .stdin(Stdio::null())
         .output()
@@ -163,10 +172,11 @@ fn as_admin(new: &Path, app: &Path, old: &Path, asking: &str) -> Result<(), Upda
     }
 }
 
-/// The same swap as root (`$1` app, `$2` old copy, `$3` new), from a copy beside `$1` that codesign finds whole.
+/// The same swap as root (`$1` app, `$2` old copy, `$3` new), from a copy beside `$1`, root's alone, that codesign
+/// finds whole and made by `$4`.
 pub(super) const AS_ADMIN: &str = r#"new="${1%/*}/.Sidelight-update.app"
 rm -rf "$new" "$2" || exit 1
-if ! { /usr/bin/ditto "$3" "$new" && /usr/bin/codesign --verify --deep --strict "$new"; }; then rm -rf "$new"; exit 1; fi
+if ! { /usr/bin/ditto "$3" "$new" && chown -R root:wheel "$new" && /usr/bin/codesign --verify --deep --strict -R "$4" "$new"; }; then rm -rf "$new"; exit 1; fi
 mv "$1" "$2" || { rm -rf "$new"; exit 1; }
 if mv "$new" "$1"; then rm -rf "$2"; exit 0; fi
 mv "$2" "$1" && rm -rf "$new"; exit 1"#;
