@@ -93,14 +93,39 @@ pub fn runnable(app: &Path) -> bool {
 }
 
 /// Swaps `new` in for `app`: `app` renamed out of the way, `new` into its place, and the old one removed; if the
-/// second step fails, `app` goes back. A folder this user can't change asks for an administrator's password.
+/// second step fails, `app` goes back, and what it left goes. A folder this user can't change asks for a password.
 pub fn put_in_place(new: &Path, app: &Path, asking: &str) -> Result<(), UpdateError> {
+    put_in_place_by(new, app, asking, |from, to| fs::rename(from, to))
+}
+
+pub(super) fn put_in_place_by(
+    new: &Path,
+    app: &Path,
+    asking: &str,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), UpdateError> {
     let folder = app.parent().ok_or(UpdateError::MoveFirst)?;
+    // Not across the password box: a quit would wait on it.
+    let _swapping = (new.parent() == Some(folder)).then(super::swapping);
+    let swapped = swap(new, app, folder, asking, rename);
+    if swapped.is_err() {
+        tidy_beside(app);
+    }
+    swapped
+}
+
+fn swap(
+    new: &Path,
+    app: &Path,
+    folder: &Path,
+    asking: &str,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), UpdateError> {
     let old = folder.join(format!(".Sidelight-old-{}.app", std::process::id()));
     if new.parent() == Some(folder) {
-        fs::rename(app, &old).map_err(|e| UpdateError::Replacing(e.to_string()))?;
-        if let Err(e) = fs::rename(new, app) {
-            let _ = fs::rename(&old, app);
+        rename(app, &old).map_err(|e| UpdateError::Replacing(e.to_string()))?;
+        if let Err(e) = rename(new, app) {
+            let _ = rename(&old, app);
             return Err(UpdateError::Replacing(e.to_string()));
         }
         // This copy keeps running from the removed files until it quits.
@@ -110,8 +135,6 @@ pub fn put_in_place(new: &Path, app: &Path, asking: &str) -> Result<(), UpdateEr
         return Ok(());
     }
     // As root, through macOS's own password box. Paths are passed as arguments, never put into the script.
-    let swap = r#"mv "$1" "$2" || exit 1
-if /usr/bin/ditto "$3" "$1"; then rm -rf "$2"; else rm -rf "$1"; mv "$2" "$1"; exit 1; fi"#;
     let script = [
         "on run argv",
         "do shell script \"/bin/sh -c \" & quoted form of (item 1 of argv) & \" sh \" & quoted form of (item 2 of argv) & \" \" & quoted form of (item 3 of argv) & \" \" & quoted form of (item 4 of argv) with administrator privileges with prompt (item 5 of argv)",
@@ -122,7 +145,7 @@ if /usr/bin/ditto "$3" "$1"; then rm -rf "$2"; else rm -rf "$1"; mv "$2" "$1"; e
         osascript.args(["-e", line]);
     }
     let output = osascript
-        .arg(swap)
+        .arg(AS_ADMIN)
         .arg(app)
         .arg(&old)
         .arg(new)
@@ -135,6 +158,22 @@ if /usr/bin/ditto "$3" "$1"; then rm -rf "$2"; else rm -rf "$1"; mv "$2" "$1"; e
         true => Ok(()),
         false if said.contains("-128") => Err(UpdateError::NotAllowed), // the password box's Cancel
         false => Err(UpdateError::Replacing(said.trim().to_string())),
+    }
+}
+
+/// The swap as root (`$1` app, `$2` old copy, `$3` new): never nests the app in a stale or half copy.
+pub(super) const AS_ADMIN: &str = r#"rm -rf "$2"; mv "$1" "$2" || exit 1
+if /usr/bin/ditto "$3" "$1"; then rm -rf "$2"; exit 0; fi
+rm -rf "$1" && mv "$2" "$1"; exit 1"#;
+
+/// Each `.Sidelight-*.app` beside `app` removed, only while `app` is whole: else the working copy is among them.
+pub(super) fn tidy_beside(app: &Path) {
+    match runnable(app) {
+        true => super::tidy(&super::ThisCopy {
+            kind: super::Kind::Mac,
+            place: app.to_path_buf(),
+        }),
+        false => log::warn!("No whole app in place: the copies beside it are kept"),
     }
 }
 

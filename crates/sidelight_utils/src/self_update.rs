@@ -6,6 +6,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sha2::{Digest, Sha256};
 
@@ -517,6 +518,25 @@ fn put_portable_in_place(new: &Path, place: &Path) -> Result<(), UpdateError> {
         }
     }
     result.map_err(replacing)
+}
+
+/// Held across the Mac's two renames: a quit between them would leave no app in place.
+static SWAPPING: Mutex<()> = Mutex::new(());
+
+fn swapping() -> MutexGuard<'static, ()> {
+    SWAPPING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// For Quit, held until exit: a swap under way finishes and none starts; then what an update left goes.
+pub fn quitting(copy: Option<&ThisCopy>) -> MutexGuard<'static, ()> {
+    let held = swapping();
+    #[cfg(target_os = "macos")]
+    if let Some(copy) = copy.filter(|c| c.kind == Kind::Mac) {
+        on_mac::tidy_beside(&copy.place);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = copy;
+    held
 }
 
 /// Removes what an update left: on Windows `<file>.old` beside `<file>` (never someone's own files), on the Mac an
