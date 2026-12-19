@@ -41,15 +41,19 @@ pub(crate) struct Held {
     udid: String,
 }
 
-/// Holds `udid` for `who`; `Err` names what has the device, or for an install, any other install.
-/// Waits while Sidelight is closing.
-pub(crate) fn hold(udid: &str, who: Holder) -> Result<Held, Holder> {
+fn open() -> std::sync::MutexGuard<'static, Vec<(String, Holder)>> {
     let mut held = held();
     while CLOSING.load(Ordering::SeqCst) > 0 {
         drop(held);
         std::thread::sleep(Duration::from_millis(200));
         held = self::held();
     }
+    held
+}
+
+/// Holds `udid` for `who` once open; `Err` names what has the device, or for an install, any other install.
+pub(crate) fn hold(udid: &str, who: Holder) -> Result<Held, Holder> {
+    let mut held = open();
     if let Some(h) = in_the_way(&held, udid, who) {
         return Err(h);
     }
@@ -80,8 +84,8 @@ pub(crate) fn any() -> bool {
     !held().is_empty() || SENDING.load(Ordering::SeqCst) > 0
 }
 
-/// A pairing file being sent, until dropped: `close` waits for it, and it waits for nothing (one sent at an install's
-/// end goes while `close` waits for that install).
+/// A pairing file being sent, until dropped: `close` waits for it; it waits for nothing (`close` may be waiting for
+/// the install sending it).
 #[must_use]
 pub(crate) struct Sending(());
 
@@ -90,13 +94,19 @@ pub(crate) fn sending() -> Sending {
     Sending(())
 }
 
+/// For one someone asks for: once open.
+pub(crate) fn sending_when_open() -> Sending {
+    let _held = open();
+    sending()
+}
+
 impl Drop for Sending {
     fn drop(&mut self) {
         SENDING.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
-/// One reason to quit; dropped, it stands. `reopen` takes back only this one, not a quit asked for meanwhile.
+/// One reason to quit, standing until `reopen` takes back this one alone (not a quit asked for meanwhile).
 #[must_use]
 pub(crate) struct Closed(());
 
@@ -157,6 +167,21 @@ mod tests {
     use super::*;
 
     // The guard is the whole app's: each test uses its own made-up devices, and takes turns for installs.
+
+    /// Reopens when dropped, a failed test's too.
+    struct Closing(Option<Closed>);
+
+    impl Drop for Closing {
+        fn drop(&mut self) {
+            if let Some(closed) = self.0.take() {
+                closed.reopen();
+            }
+        }
+    }
+
+    fn closing() -> Closing {
+        Closing(Some(close()))
+    }
 
     #[test]
     fn refresh_now_during_a_pass_waits() {
@@ -221,7 +246,7 @@ mod tests {
         let _turn = installs_in_turn();
         let wait = Duration::from_millis(600);
         let install = hold("t7-phone", Holder::PhoneInstall).unwrap();
-        let closing = std::thread::spawn(close);
+        let closing = std::thread::spawn(self::closing);
         std::thread::sleep(wait);
         assert!(!closing.is_finished(), "closed with an install under way");
         let (started, heard) = channel();
@@ -235,7 +260,7 @@ mod tests {
         drop(install);
         let closed = closing.join().unwrap();
         assert!(heard.try_recv().is_err(), "a refresh started once closed");
-        closed.reopen();
+        drop(closed);
         heard.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(later.join().unwrap());
     }
@@ -245,7 +270,7 @@ mod tests {
         let _turn = installs_in_turn();
         let wait = Duration::from_millis(600);
         let install = hold("t8-phone", Holder::ComputerInstall).unwrap();
-        let closing = std::thread::spawn(close);
+        let closing = std::thread::spawn(self::closing);
         std::thread::sleep(wait);
         // The install's own pairing file, sent at its end, goes while closing waits.
         let sent = sending();
@@ -256,15 +281,20 @@ mod tests {
             "closed with a pairing file going in"
         );
         drop(sent);
-        closing.join().unwrap().reopen();
+        let closed = closing.join().unwrap();
+        let asked = std::thread::spawn(|| drop(sending_when_open()));
+        std::thread::sleep(wait);
+        assert!(!asked.is_finished(), "a pairing file started while closed");
+        drop(closed);
+        asked.join().unwrap();
     }
 
     #[test]
     fn a_failed_update_doesnt_undo_a_quit_asked_for_meanwhile() {
         let _turn = installs_in_turn();
-        let update = close();
-        let quit = close();
-        update.reopen();
+        let update = closing();
+        let quit = closing();
+        drop(update);
         let (started, heard) = std::sync::mpsc::channel();
         let later = std::thread::spawn(move || {
             let held = hold("t9-phone", Holder::Pass);
@@ -272,7 +302,7 @@ mod tests {
             held.is_ok()
         });
         let still_closed = heard.recv_timeout(Duration::from_millis(600)).is_err();
-        quit.reopen(); // only so the other tests can go on
+        drop(quit);
         heard.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(later.join().unwrap());
         assert!(still_closed, "a refresh started while the quit stood");

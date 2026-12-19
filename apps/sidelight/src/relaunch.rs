@@ -5,7 +5,7 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SHOW: &[u8] = b"show";
 /// Followed by the key.
@@ -14,7 +14,7 @@ const QUIT: &[u8] = b"quit ";
 const QUITTING: &[u8] = b"ok";
 const PORT_FILE: &str = "relaunch.port";
 const KEY_FILE: &str = "relaunch.key";
-/// How long a caller has to say what it wants, so one that says nothing can't hold up the next.
+/// How long a caller has in all to say what it wants, so one that says nothing can't hold up the next.
 const HEARING: Duration = Duration::from_secs(2);
 
 /// Connects to the copy running, at the port it wrote in `folder`.
@@ -94,8 +94,9 @@ fn listen_in(
         .local_addr()
         .map_err(|e| format!("resolve listener addr: {e}"))?;
     let key = uuid::Uuid::new_v4().simple().to_string();
-    sidelight_utils::write_private(&folder.join(KEY_FILE), key.as_bytes())
-        .map_err(|e| format!("write key: {e}"))?;
+    if let Err(e) = sidelight_utils::write_private(&folder.join(KEY_FILE), key.as_bytes()) {
+        log::warn!("No quit key, so nothing can ask Sidelight to quit: {e}");
+    }
     std::fs::write(folder.join(PORT_FILE), address.port().to_string())
         .map_err(|e| format!("write port: {e}"))?;
     let asked_to_quit = [QUIT, key.as_bytes()].concat();
@@ -104,15 +105,12 @@ fn listen_in(
             let mut caller = match caller {
                 Ok(caller) => caller,
                 Err(e) => {
-                    log::warn!("Relaunch listener stopped: {e}");
-                    return;
+                    log::warn!("Relaunch listener: {e}");
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
                 }
             };
-            // Up to the caller's end of the line (a start closes it, the installer says it's done), or `HEARING`.
-            let mut said = Vec::new();
-            let heard = caller
-                .set_read_timeout(Some(HEARING))
-                .and_then(|()| (&mut caller).take(64).read_to_end(&mut said));
+            let (said, heard) = hear(&mut caller);
             if said.starts_with(SHOW) {
                 show();
             } else if same(&said, &asked_to_quit) {
@@ -126,6 +124,27 @@ fn listen_in(
         }
     });
     Ok(())
+}
+
+/// What a caller said, up to its end of the line (a start closes it, the installer says it's done) or `HEARING`.
+fn hear(caller: &mut TcpStream) -> (Vec<u8>, std::io::Result<()>) {
+    let until = Instant::now() + HEARING;
+    let (mut said, mut part) = (Vec::new(), [0; 64]);
+    while said.len() < 64 {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match caller
+            .set_read_timeout(Some(left))
+            .and_then(|()| caller.read(&mut part))
+        {
+            Ok(0) => break,
+            Ok(n) => said.extend_from_slice(&part[..n]),
+            Err(e) => return (said, Err(e)),
+        }
+    }
+    (said, Ok(()))
 }
 
 /// Whether `a` is `b`, taking as long whichever byte differs.
@@ -187,8 +206,19 @@ mod tests {
     fn a_caller_saying_nothing_doesnt_hold_up_the_next() {
         let (folder, heard) = listening("relaunch-quiet");
         let _quiet = running_copy(&folder).unwrap();
+        // Nor one saying a byte at a time: `HEARING` is for all it says.
+        let mut slow = running_copy(&folder).unwrap();
+        let dripping = std::thread::spawn(move || {
+            for _ in 0..8 {
+                let _ = slow.write_all(b"q");
+                std::thread::sleep(HEARING / 2);
+            }
+        });
+        let start = Instant::now();
         running_copy(&folder).unwrap().write_all(SHOW).unwrap();
-        assert_eq!(heard.recv_timeout(HEARING * 3), Ok("show"));
+        assert_eq!(heard.recv_timeout(HEARING * 4), Ok("show"));
+        assert!(start.elapsed() < HEARING * 3, "held up by a slow caller");
+        dripping.join().unwrap();
         let _ = std::fs::remove_dir_all(folder);
     }
 }
