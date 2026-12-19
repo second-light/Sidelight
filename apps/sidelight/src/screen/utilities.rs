@@ -123,6 +123,7 @@ impl UtilitiesScreen {
                 let bundle_id = app.bundle_id.clone().unwrap_or_default();
                 let place = app.app.pairing_file_path().unwrap_or_default();
                 answer(move || async move {
+                    let _sending = crate::busy::sending(); // a quit waits for it
                     if crate::remote::setup::newer_pairing_files() {
                         let sent = device.install_remote_pairing_record(
                             &bundle_id,
