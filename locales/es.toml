@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Para cuando SideStore diga que falta su archivo d
 sidestore_sending = "Enviando…"
 sidestore_sent = "SideStore en %{device} tiene un archivo de emparejamiento nuevo."
 sidestore_pairing_failed = "El archivo de emparejamiento no se ha podido enviar. Desbloquea el dispositivo, tenlo cerca y vuelve a intentarlo."
+sidestore_installed = "SideStore instalado"
 sidestore_finish = "Termina en tu %{device}"
 sidestore_step_trust = "En Ajustes › General › VPN y gestión de dispositivos, toca tu ID de Apple y luego «Confiar»."
 sidestore_step_developer = "Activa Ajustes › Privacidad y seguridad › Modo de desarrollador. El %{device} se reinicia."

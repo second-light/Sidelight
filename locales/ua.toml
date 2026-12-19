@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Якщо SideStore пише, що його фай
 sidestore_sending = "Надсилання…"
 sidestore_sent = "SideStore на %{device} має новий файл пари."
 sidestore_pairing_failed = "Файл пари не вдалося надіслати. Розблокуйте пристрій, тримайте його поруч і спробуйте ще раз."
+sidestore_installed = "SideStore встановлено"
 sidestore_finish = "Завершіть на %{device}"
 sidestore_step_trust = "У «Параметри» › «Загальні» › «VPN і керування пристроями» торкніться свого Apple ID, потім «Довіряти»."
 sidestore_step_developer = "Увімкніть «Параметри» › «Приватність і безпека» › «Режим розробника». %{device} перезапуститься."

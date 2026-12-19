@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Für den Fall, dass SideStore meldet, seine Koppl
 sidestore_sending = "Wird gesendet…"
 sidestore_sent = "SideStore auf %{device} hat eine neue Kopplungsdatei."
 sidestore_pairing_failed = "Die Kopplungsdatei kam nicht an. Entsperre das Gerät, halte es in der Nähe und versuche es erneut."
+sidestore_installed = "SideStore installiert"
 sidestore_finish = "Auf deinem %{device} abschließen"
 sidestore_step_trust = "Tippe unter Einstellungen › Allgemein › VPN und Geräteverwaltung auf deine Apple ID und dann auf „Vertrauen“."
 sidestore_step_developer = "Schalte Einstellungen › Datenschutz & Sicherheit › Entwicklermodus ein. Das %{device} startet neu."

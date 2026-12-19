@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "SideStoreがペアリングファイルが見つ�
 sidestore_sending = "送信中…"
 sidestore_sent = "%{device}のSideStoreに新しいペアリングファイルが入りました。"
 sidestore_pairing_failed = "ペアリングファイルを送れませんでした。デバイスのロックを解除し、近くに置いてもう一度お試しください。"
+sidestore_installed = "SideStoreをインストールしました"
 sidestore_finish = "%{device}で仕上げる"
 sidestore_step_trust = "「設定」›「一般」›「VPNとデバイス管理」で自分のApple IDをタップし、「信頼」をタップします。"
 sidestore_step_developer = "「設定」›「プライバシーとセキュリティ」›「デベロッパモード」をオンにします。%{device}が再起動します。"

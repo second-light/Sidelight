@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Dùng khi SideStore báo thiếu tệp ghép đô
 sidestore_sending = "Đang gửi…"
 sidestore_sent = "SideStore trên %{device} đã có tệp ghép đôi mới."
 sidestore_pairing_failed = "Không gửi được tệp ghép đôi. Hãy mở khóa thiết bị, để gần và thử lại."
+sidestore_installed = "Đã cài SideStore"
 sidestore_finish = "Hoàn tất trên %{device} của bạn"
 sidestore_step_trust = "Trong Cài đặt › Cài đặt chung › Quản lý VPN & thiết bị, chạm vào Apple ID của bạn, rồi chạm Tin cậy."
 sidestore_step_developer = "Bật Cài đặt › Quyền riêng tư & Bảo mật › Chế độ nhà phát triển. %{device} sẽ khởi động lại."

@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "适用于 SideStore 提示配对文件丢失或�
 sidestore_sending = "正在发送…"
 sidestore_sent = "%{device} 上的 SideStore 已有新的配对文件。"
 sidestore_pairing_failed = "配对文件没有送达。请解锁设备、放在附近，然后重试。"
+sidestore_installed = "SideStore 已安装"
 sidestore_finish = "在你的 %{device} 上完成"
 sidestore_step_trust = "在“设置”›“通用”›“VPN与设备管理”中轻点你的 Apple ID，然后轻点“信任”。"
 sidestore_step_developer = "打开“设置”›“隐私与安全性”›“开发者模式”。%{device} 会重新启动。"

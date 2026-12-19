@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Per quando SideStore dice che il suo file di abbi
 sidestore_sending = "Invio…"
 sidestore_sent = "SideStore su %{device} ha un nuovo file di abbinamento."
 sidestore_pairing_failed = "Il file di abbinamento non è stato inviato. Sblocca il dispositivo, tienilo vicino e riprova."
+sidestore_installed = "SideStore installato"
 sidestore_finish = "Completa su %{device}"
 sidestore_step_trust = "In Impostazioni › Generali › VPN e gestione dispositivi, tocca il tuo Apple ID, poi «Autorizza»."
 sidestore_step_developer = "Attiva Impostazioni › Privacy e sicurezza › Modalità sviluppatore. L'%{device} si riavvia."

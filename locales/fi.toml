@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Kun SideStore sanoo, että sen paritustiedosto pu
 sidestore_sending = "Lähetetään…"
 sidestore_sent = "Laitteen %{device} SideStorella on uusi paritustiedosto."
 sidestore_pairing_failed = "Paritustiedosto ei mennyt perille. Avaa laitteen lukitus, pidä se lähellä ja yritä uudelleen."
+sidestore_installed = "SideStore asennettu"
 sidestore_finish = "Viimeistele laitteessa %{device}"
 sidestore_step_trust = "Kohdassa Asetukset › Yleiset › VPN ja laitehallinta napauta Apple ID:täsi ja sitten Luota."
 sidestore_step_developer = "Laita päälle Asetukset › Tietosuoja ja suojaus › Kehittäjätila. %{device} käynnistyy uudelleen."

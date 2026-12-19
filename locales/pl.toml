@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Na wypadek, gdy SideStore mówi, że brakuje jego
 sidestore_sending = "Wysyłanie…"
 sidestore_sent = "SideStore na %{device} ma nowy plik parowania."
 sidestore_pairing_failed = "Plik parowania nie dotarł. Odblokuj urządzenie, trzymaj je blisko i spróbuj ponownie."
+sidestore_installed = "SideStore zainstalowany"
 sidestore_finish = "Dokończ na %{device}"
 sidestore_step_trust = "W Ustawienia › Ogólne › VPN i urządzenia zarządzane stuknij swój Apple ID, a potem „Zaufaj”."
 sidestore_step_developer = "Włącz Ustawienia › Prywatność i ochrona › Tryb dewelopera. %{device} uruchomi się ponownie."

@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "Если SideStore пишет, что его фа
 sidestore_sending = "Отправка…"
 sidestore_sent = "У SideStore на %{device} новый файл сопряжения."
 sidestore_pairing_failed = "Файл сопряжения не удалось отправить. Разблокируйте устройство, держите его рядом и попробуйте ещё раз."
+sidestore_installed = "SideStore установлен"
 sidestore_finish = "Завершите на %{device}"
 sidestore_step_trust = "В «Настройки» › «Основные» › «VPN и управление устройством» нажмите на свой Apple ID, затем «Доверять»."
 sidestore_step_developer = "Включите «Настройки» › «Конфиденциальность и безопасность» › «Режим разработчика». %{device} перезагрузится."

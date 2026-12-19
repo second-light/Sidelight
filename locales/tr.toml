@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "SideStore eşleme dosyasının eksik olduğunu ya
 sidestore_sending = "Gönderiliyor…"
 sidestore_sent = "%{device} cihazındaki SideStore'un yeni bir eşleme dosyası var."
 sidestore_pairing_failed = "Eşleme dosyası gönderilemedi. Cihazın kilidini aç, yakında tut ve yeniden dene."
+sidestore_installed = "SideStore yüklendi"
 sidestore_finish = "%{device} cihazında bitir"
 sidestore_step_trust = "Ayarlar › Genel › VPN ve Aygıt Yönetimi'nde Apple Kimliğine, sonra Güven'e dokun."
 sidestore_step_developer = "Ayarlar › Gizlilik ve Güvenlik › Geliştirici Modu'nu aç. %{device} yeniden başlar."

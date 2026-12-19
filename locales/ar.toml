@@ -570,6 +570,7 @@ sidestore_send_pairing_help = "عندما يقول SideStore إن ملف الا�
 sidestore_sending = "جارٍ الإرسال…"
 sidestore_sent = "لدى SideStore على %{device} ملف اقتران جديد."
 sidestore_pairing_failed = "لم يصل ملف الاقتران. افتح قفل الجهاز وأبقِه قريبًا ثم حاول مجددًا."
+sidestore_installed = "تم تثبيت SideStore"
 sidestore_finish = "أكمل على %{device}"
 sidestore_step_trust = "في الإعدادات › عام › VPN وإدارة الجهاز، اضغط على معرّف Apple الخاص بك، ثم «الوثوق»."
 sidestore_step_developer = "شغّل الإعدادات › الخصوصية والأمن › وضع المطوّر. سيُعاد تشغيل %{device}."

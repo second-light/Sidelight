@@ -21,7 +21,7 @@ use crate::subscriptions::Progress;
 const ICON: f32 = 64.0;
 const BAR_W: f32 = 360.0;
 const NOTE_W: f32 = 320.0;
-const STEPS_W: f32 = 470.0;
+const STEPS_W: f32 = 510.0;
 /// The error box's width (420) less its padding and border.
 const ERROR_MARGIN: f32 = 16.0;
 const ERROR_W: f32 = 420.0 - 2.0 * ERROR_MARGIN - 2.0;
@@ -163,7 +163,7 @@ impl ProgressScreen {
         let centre = match (&self.failure, self.progress >= 100) {
             (Some(failure), _) => self.failed(look, failure),
             (None, true) if let Some((steps, qr)) = &self.phone_steps => {
-                self.finish_on_phone(look, &device, steps, qr.as_ref())
+                self.finish_on_phone(look, steps, qr.as_ref())
             }
             (None, true) => column![
                 well(look.green, Symbol::Check),
@@ -193,11 +193,11 @@ impl ProgressScreen {
             .into()
     }
 
-    /// Finished, then the steps left on the phone, numbered, the WireGuard one with its QR code.
+    /// SideStore installed (big, with its tick), a line, then the steps left on the phone, numbered, the WireGuard one
+    /// with its QR code; a note (a pairing file that didn't go in) above the steps.
     fn finish_on_phone(
         &self,
         look: Look,
-        device: &str,
         steps: &PhoneSteps,
         qr: Option<&Qr>,
     ) -> Column<'_, Message> {
@@ -212,9 +212,22 @@ impl ProgressScreen {
             Some(Symbol::Share),
             Some(Message::Guide),
         );
+        let tick = container(symbol_stroke(Symbol::Check, 16.0, 1.6, look.green))
+            .center(32)
+            .style(move |_| style::well(look.green.scale_alpha(0.14)));
+        let installed = words(t!("sidestore_installed"), 22.0, look.text).font(INTER_SEMIBOLD);
+        let head = container(row![tick, installed].spacing(12).align_y(Center))
+            .center_x(Fill)
+            .padding(padding::bottom(4));
         let title = words(steps.title(), appearance::TEXT, look.text).font(INTER_SEMIBOLD);
         let mut list = Column::new()
             .spacing(10)
+            .push(head)
+            .push(container(super::parts::line(look)).padding(padding::bottom(2)))
+            .extend(self.notes.iter().map(|note| {
+                let lines = balance(note, STEPS_W - 32.0, appearance::TEXT_HELP, INTER);
+                words(lines, appearance::TEXT_HELP, look.dim).into()
+            }))
             .push(row![title.width(Fill), guide].spacing(10).align_y(Center));
         let said = steps.steps();
         // Each step in even lines for its own room (the list's, less its number, and the QR code beside its step and the
@@ -253,36 +266,12 @@ impl ProgressScreen {
                 None => list.push(step),
             };
         }
-        let done = row![
-            container(symbol_stroke(Symbol::Check, 18.0, 1.6, look.green))
-                .center(36)
-                .style(move |_| style::well(look.green.scale_alpha(0.14))),
-            column![
-                words(t!("progress_finished"), appearance::TEXT_TITLE, look.text)
-                    .font(INTER_SEMIBOLD),
-                words(
-                    t!("progress_now_on", app = self.app, device = device),
-                    12.5,
-                    look.dim
-                ),
-            ]
-            // As wide as the list, less the tick and its gap, so a note takes few lines.
-            .extend(self.notes.iter().map(|note| {
-                let note = words(note.clone(), appearance::TEXT_HELP, look.dim);
-                container(note.width(STEPS_W - 48.0))
-                    .padding(padding::top(4))
-                    .into()
-            }))
-            .spacing(2),
+        column![
+            container(list)
+                .width(STEPS_W)
+                .padding([14, 16])
+                .style(move |_| style::group(look))
         ]
-        .spacing(12)
-        .align_y(Center);
-        let list = container(list)
-            .width(STEPS_W)
-            .padding([14, 16])
-            .style(move |_| style::group(look));
-        // The page sets 4 between parts: 16 in all above the list.
-        column![done, container(list).padding(padding::top(12))]
     }
 
     fn installing(&self, look: Look, device: &str) -> Column<'_, Message> {
