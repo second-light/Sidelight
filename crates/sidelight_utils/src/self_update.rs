@@ -531,7 +531,9 @@ fn swapping() -> MutexGuard<'static, ()> {
 pub fn quitting(copy: Option<&ThisCopy>) -> MutexGuard<'static, ()> {
     let held = swapping();
     #[cfg(target_os = "macos")]
-    if let Some(copy) = copy.filter(|c| c.kind == Kind::Mac) {
+    if let Some(copy) = copy.filter(|c| c.kind == Kind::Mac)
+        && !on_mac::ADMIN_SWAP.load(Ordering::SeqCst)
+    {
         on_mac::tidy_beside(&copy.place);
     }
     #[cfg(not(target_os = "macos"))]
@@ -563,6 +565,9 @@ pub fn tidy(copy: &ThisCopy) {
             continue;
         }
         let path = entry.path();
+        if path == copy.place {
+            continue; // a copy run from a hidden name
+        }
         let removed = match entry.file_type() {
             Ok(t) if t.is_dir() => fs::remove_dir_all(&path),
             _ => fs::remove_file(&path),

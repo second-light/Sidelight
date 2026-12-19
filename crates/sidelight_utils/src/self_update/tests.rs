@@ -677,6 +677,7 @@ fn a_mac_swap_that_cant_put_the_app_back_keeps_its_hidden_copy() {
 #[cfg(target_os = "macos")]
 #[test]
 fn quitting_removes_an_update_copy_left_waiting_for_an_install() {
+    let _one = QUIT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     let scratch = Scratch::new();
     let (app, _) = mac_pair(&scratch);
     let copy = ThisCopy {
@@ -713,18 +714,17 @@ fn no_mac_swap_starts_once_quitting() {
     assert_eq!(which(&app), "new");
 }
 
-/// The administrator's swap run as this user, its `rm` failing when told to remove `fail_rm`.
+/// The administrator's swap run as this user, its `rm` failing on `fail_rm` once that exists.
 #[cfg(target_os = "macos")]
 fn admin_swap(app: &Path, new: &Path, fail_rm: Option<&Path>) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let tools = Scratch::new();
     let rm = tools.0.join("rm");
     let fail = fail_rm.map(|p| p.display().to_string()).unwrap_or_default();
-    fs::write(
-        &rm,
-        format!("#!/bin/sh\n[ \"$2\" = '{fail}' ] && exit 1\nexec /bin/rm \"$@\"\n"),
-    )
-    .unwrap();
+    let shim = format!(
+        "#!/bin/sh\nfor a; do [ \"$a\" = '{fail}' ] && [ -e \"$a\" ] && exit 1; done\nexec /bin/rm \"$@\"\n"
+    );
+    fs::write(&rm, shim).unwrap();
     fs::set_permissions(&rm, fs::Permissions::from_mode(0o755)).unwrap();
     std::process::Command::new("/bin/sh")
         .args(["-c", on_mac::AS_ADMIN, "sh"])
@@ -735,14 +735,26 @@ fn admin_swap(app: &Path, new: &Path, fail_rm: Option<&Path>) -> bool {
         .success()
 }
 
+/// The old app in a folder, and a new one, signed, in a work folder of its own, as the administrator's swap finds them.
+#[cfg(target_os = "macos")]
+fn admin_pair(folder: &Scratch, work: &Scratch) -> (PathBuf, PathBuf) {
+    let (app, new) = (folder.0.join("Sidelight.app"), work.0.join("Sidelight.app"));
+    whole_app(&app, "old");
+    whole_app(&new, "new");
+    let signed = std::process::Command::new("/usr/bin/codesign")
+        .args(["-s", "-"])
+        .arg(&new)
+        .status()
+        .unwrap();
+    assert!(signed.success());
+    (app, new)
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn the_admin_swap_puts_the_new_app_in_place() {
     let (folder, work) = (Scratch::new(), Scratch::new());
-    let app = folder.0.join("Sidelight.app");
-    whole_app(&app, "old");
-    let new = work.0.join("Sidelight.app");
-    whole_app(&new, "new");
+    let (app, new) = admin_pair(&folder, &work);
     assert!(admin_swap(&app, &new, None));
     assert_eq!(names(&folder.0), ["Sidelight.app"]);
     assert_eq!(which(&app), "new");
@@ -752,10 +764,7 @@ fn the_admin_swap_puts_the_new_app_in_place() {
 #[test]
 fn the_admin_swap_is_done_once_the_new_app_is_in_place() {
     let (folder, work) = (Scratch::new(), Scratch::new());
-    let app = folder.0.join("Sidelight.app");
-    whole_app(&app, "old");
-    let new = work.0.join("Sidelight.app");
-    whole_app(&new, "new");
+    let (app, new) = admin_pair(&folder, &work);
     let old = folder.0.join(".Sidelight-old-1.app");
     assert!(admin_swap(&app, &new, Some(&old)), "the old copy stays");
     assert_eq!(which(&app), "new");
@@ -763,32 +772,66 @@ fn the_admin_swap_is_done_once_the_new_app_is_in_place() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn the_admin_swap_never_buries_the_app_in_a_half_copy() {
-    use std::os::unix::fs::PermissionsExt;
+fn the_admin_swap_never_puts_in_a_copy_that_isnt_whole() {
     let (folder, work) = (Scratch::new(), Scratch::new());
-    let app = folder.0.join("Sidelight.app");
-    whole_app(&app, "old");
-    // A file ditto can't read: the copy stops halfway, and then the half copy can't be removed.
-    let new = work.0.join("Sidelight.app");
-    whole_app(&new, "new");
-    let unreadable = new.join("Contents/unreadable");
-    fs::write(&unreadable, "x").unwrap();
-    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
-    assert!(!admin_swap(&app, &new, Some(&app)));
-    let old = folder.0.join(".Sidelight-old-1.app");
-    assert_eq!(which(&old), "old", "the working copy, whole");
+    let (app, new) = admin_pair(&folder, &work);
+    // Changed since it was signed, as a copy cut short would be.
+    fs::write(new.join("Contents/extra"), "x").unwrap();
+    assert!(!admin_swap(&app, &new, None));
+    assert_eq!(names(&folder.0), ["Sidelight.app"]);
+    assert_eq!(which(&app), "old");
 }
 
 #[cfg(target_os = "macos")]
 #[test]
 fn the_admin_swap_never_puts_the_app_inside_a_stale_old_copy() {
     let (folder, work) = (Scratch::new(), Scratch::new());
-    let app = folder.0.join("Sidelight.app");
-    whole_app(&app, "old");
-    whole_app(&folder.0.join(".Sidelight-old-1.app"), "stale");
-    // No new app: the copy fails, and the app goes back.
-    assert!(!admin_swap(&app, &work.0.join("Sidelight.app"), None));
+    let (app, new) = admin_pair(&folder, &work);
+    let stale = folder.0.join(".Sidelight-old-1.app");
+    whole_app(&stale, "stale");
+    assert!(
+        !admin_swap(&app, &new, Some(&stale)),
+        "the stale copy won't go"
+    );
     assert_eq!(which(&app), "old");
+    assert_eq!(names(&stale), ["Contents"]);
+}
+
+/// The tests that read what Quit tidies, one at a time: one of them sets the flag Quit reads.
+#[cfg(target_os = "macos")]
+static QUIT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(target_os = "macos")]
+#[test]
+fn quitting_during_the_admin_swap_tidies_nothing() {
+    let _one = QUIT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let scratch = Scratch::new();
+    let (app, _) = mac_pair(&scratch);
+    let copy = ThisCopy {
+        kind: Kind::Mac,
+        place: app,
+    };
+    on_mac::ADMIN_SWAP.store(true, Ordering::SeqCst);
+    drop(quitting(Some(&copy)));
+    on_mac::ADMIN_SWAP.store(false, Ordering::SeqCst);
+    assert_eq!(
+        names(&scratch.0),
+        [".Sidelight-update.app", "Sidelight.app"]
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_copy_run_from_a_hidden_name_is_never_tidied_away() {
+    let scratch = Scratch::new();
+    let running = scratch.0.join(".Sidelight-old-1.app");
+    whole_app(&running, "old");
+    whole_app(&scratch.0.join(".Sidelight-update.app"), "new");
+    tidy(&ThisCopy {
+        kind: Kind::Mac,
+        place: running,
+    });
+    assert_eq!(names(&scratch.0), [".Sidelight-old-1.app"]);
 }
 
 #[cfg(target_os = "macos")]

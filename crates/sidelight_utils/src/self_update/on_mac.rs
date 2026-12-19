@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::UpdateError;
 
@@ -93,7 +94,7 @@ pub fn runnable(app: &Path) -> bool {
 }
 
 /// Swaps `new` in for `app`: `app` renamed out of the way, `new` into its place, and the old one removed; if the
-/// second step fails, `app` goes back, and what it left goes. A folder this user can't change asks for a password.
+/// second step fails, `app` goes back, and what it left goes. A folder this user can't change: the same, as root.
 pub fn put_in_place(new: &Path, app: &Path, asking: &str) -> Result<(), UpdateError> {
     put_in_place_by(new, app, asking, |from, to| fs::rename(from, to))
 }
@@ -105,35 +106,36 @@ pub(super) fn put_in_place_by(
     rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), UpdateError> {
     let folder = app.parent().ok_or(UpdateError::MoveFirst)?;
-    // Not across the password box: a quit would wait on it.
-    let _swapping = (new.parent() == Some(folder)).then(super::swapping);
-    let swapped = swap(new, app, folder, asking, rename);
-    if swapped.is_err() {
-        tidy_beside(app);
+    let old = folder.join(format!(".Sidelight-old-{}.app", std::process::id()));
+    if new.parent() != Some(folder) {
+        ADMIN_SWAP.store(true, Ordering::SeqCst);
+        let swapped = as_admin(new, app, &old, asking);
+        ADMIN_SWAP.store(false, Ordering::SeqCst);
+        return swapped;
     }
-    swapped
+    let swapped = {
+        let _swapping = super::swapping();
+        rename(app, &old).and_then(|()| {
+            rename(new, app).inspect_err(|_| {
+                let _ = rename(&old, app);
+            })
+        })
+    };
+    if let Err(e) = swapped {
+        tidy_beside(app);
+        return Err(UpdateError::Replacing(e.to_string()));
+    }
+    // This copy keeps running from the removed files until it quits.
+    if let Err(e) = fs::remove_dir_all(&old) {
+        log::warn!("The old app wasn't removed: {e}");
+    }
+    Ok(())
 }
 
-fn swap(
-    new: &Path,
-    app: &Path,
-    folder: &Path,
-    asking: &str,
-    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
-) -> Result<(), UpdateError> {
-    let old = folder.join(format!(".Sidelight-old-{}.app", std::process::id()));
-    if new.parent() == Some(folder) {
-        rename(app, &old).map_err(|e| UpdateError::Replacing(e.to_string()))?;
-        if let Err(e) = rename(new, app) {
-            let _ = rename(&old, app);
-            return Err(UpdateError::Replacing(e.to_string()));
-        }
-        // This copy keeps running from the removed files until it quits.
-        if let Err(e) = fs::remove_dir_all(&old) {
-            log::warn!("The old app wasn't removed: {e}");
-        }
-        return Ok(());
-    }
+/// Set while the swap runs as root: no tidy then, as its copies aren't ours to judge.
+pub(super) static ADMIN_SWAP: AtomicBool = AtomicBool::new(false);
+
+fn as_admin(new: &Path, app: &Path, old: &Path, asking: &str) -> Result<(), UpdateError> {
     // As root, through macOS's own password box. Paths are passed as arguments, never put into the script.
     let script = [
         "on run argv",
@@ -147,7 +149,7 @@ fn swap(
     let output = osascript
         .arg(AS_ADMIN)
         .arg(app)
-        .arg(&old)
+        .arg(old)
         .arg(new)
         .arg(asking)
         .stdin(Stdio::null())
@@ -161,10 +163,13 @@ fn swap(
     }
 }
 
-/// The swap as root (`$1` app, `$2` old copy, `$3` new): never nests the app in a stale or half copy.
-pub(super) const AS_ADMIN: &str = r#"rm -rf "$2"; mv "$1" "$2" || exit 1
-if /usr/bin/ditto "$3" "$1"; then rm -rf "$2"; exit 0; fi
-rm -rf "$1" && mv "$2" "$1"; exit 1"#;
+/// The same swap as root (`$1` app, `$2` old copy, `$3` new), from a copy beside `$1` that codesign finds whole.
+pub(super) const AS_ADMIN: &str = r#"new="${1%/*}/.Sidelight-update.app"
+rm -rf "$new" "$2" || exit 1
+if ! { /usr/bin/ditto "$3" "$new" && /usr/bin/codesign --verify --deep --strict "$new"; }; then rm -rf "$new"; exit 1; fi
+mv "$1" "$2" || { rm -rf "$new"; exit 1; }
+if mv "$new" "$1"; then rm -rf "$2"; exit 0; fi
+mv "$2" "$1" && rm -rf "$new"; exit 1"#;
 
 /// Each `.Sidelight-*.app` beside `app` removed, only while `app` is whole: else the working copy is among them.
 pub(super) fn tidy_beside(app: &Path) {
