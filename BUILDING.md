@@ -23,8 +23,8 @@ The release workflow (`.github/workflows/release.yml`) is the reference for ever
   without GTK 3, compiled by `glib-compile-schemas` from `libglib2.0-dev`). To build
   (Ubuntu or Debian):
   `sudo apt-get install libclang-dev pkg-config libgtk-3-dev libpng-dev libjpeg-dev libgl1-mesa-dev libglu1-mesa-dev
-  libxkbcommon-dev libxcb-xkb-dev bison ninja-build libexpat1-dev libtiff-dev libglib2.0-dev libsecret-1-dev`
-  (the last three build the AppImage's own libxkbcommon)
+  libxkbcommon-dev libexpat1-dev libtiff-dev libglib2.0-dev libsecret-1-dev`, and for `APPIMAGE=1`, which builds
+  the AppImage's own libxkbcommon, `libxcb-xkb-dev bison ninja-build python3`
 
 ## macOS
 ```sh

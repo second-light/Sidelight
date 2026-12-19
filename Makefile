@@ -119,6 +119,7 @@ ifeq ($(APPIMAGE),1)
 		-Denable-xkbregistry=false -Denable-bash-completion=false -Dxkb-config-root=/usr/share/X11/xkb \
 		-Dx-locale-root=/usr/share/X11/locale -Dxkb-config-extra-path=/etc/xkb
 	ninja -C $(XKBDIR)/build
+	install -Dm644 $(XKBDIR)/src/LICENSE $(APPDIR)/usr/share/doc/libxkbcommon/copyright
 	set -f; libraries=$$(tools/appimage-libraries.sh $(ARCH) $(OUT)/sidelight $(XKBDIR)/build) && \
 		LD_LIBRARY_PATH=$(XKBDIR)/build LDAI_RUNTIME_FILE=/tmp/appimage-runtime NO_STRIP=true /tmp/linuxdeploy.appimage \
 		--appimage-extract-and-run --appdir $(APPDIR) \
