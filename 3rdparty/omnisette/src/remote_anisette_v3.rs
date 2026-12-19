@@ -215,6 +215,56 @@ fn make_reqwest() -> Result<Client, AnisetteError> {
         .build()?)
 }
 
+/// How many times one question to the anisette server is asked before giving up.
+const TRIES: u32 = 3;
+/// The wait before the second try; it doubles for each try after.
+const PAUSE: Duration = Duration::from_secs(1);
+/// The longest wait for the set-up session's socket to open (measured 19 December 2026: 1 to 15 s, or never).
+const SOCKET_OPENS: Duration = Duration::from_secs(20);
+
+/// The anisette server's JSON answer to `request`, read whatever its status (a server may say "not provisioned" with
+/// a 500). Public servers drop the odd request: an answer that isn't the JSON expected (a gateway's "502 Bad Gateway"
+/// in plain text), a server error, a refused rate (429) or a lost connection is asked again, up to `TRIES` times, so
+/// one bad answer doesn't fail a sign-in, install or refresh. Any other refusal is final at once, and so is a timeout.
+async fn server_json<T: serde::de::DeserializeOwned>(
+    what: &str,
+    request: impl Fn() -> RequestBuilder,
+) -> Result<T, AnisetteError> {
+    let mut why = String::new();
+    for attempt in 1..=TRIES {
+        if attempt > 1 {
+            log::warn!("Anisette server, {what}: {why}; asking again ({attempt} of {TRIES})");
+            tokio::time::sleep(PAUSE * 2u32.pow(attempt - 2)).await;
+        }
+        let answer = match request().send().await {
+            Ok(answer) => answer,
+            Err(e) if !e.is_timeout() && (e.is_connect() || e.is_request()) => {
+                why = format!("couldn't be reached ({e})");
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let status = answer.status();
+        let body = match answer.bytes().await {
+            Ok(body) => body,
+            Err(e) if !e.is_timeout() => {
+                why = format!("its answer was cut off ({e})");
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        match serde_json::from_slice::<T>(&body) {
+            Ok(value) => return Ok(value),
+            Err(_) if status.is_success() => why = "its answer isn't the JSON expected".into(),
+            Err(_) if status.is_server_error() || status.as_u16() == 429 => {
+                why = format!("answered {status}");
+            }
+            Err(_) => return Err(anyhow!("Anisette server, {what}: answered {status}").into()),
+        }
+    }
+    Err(anyhow!("Anisette server, {what}: {why} ({TRIES} tries); try again in a minute").into())
+}
+
 impl AnisetteClient {
     pub async fn new(
         url: String,
@@ -222,12 +272,8 @@ impl AnisetteClient {
     ) -> Result<AnisetteClient, AnisetteError> {
         let path = format!("{}/v3/client_info", url);
         let http_client = make_reqwest()?;
-        let mut client_info = http_client
-            .get(path)
-            .send()
-            .await?
-            .json::<AnisetteClientInfo>()
-            .await?;
+        let mut client_info: AnisetteClientInfo =
+            server_json("client info", || http_client.get(&path)).await?;
         if let Some((client_info_line, user_agent)) = identity {
             client_info = AnisetteClientInfo {
                 client_info: client_info_line,
@@ -300,13 +346,8 @@ impl AnisetteClient {
             },
         }
 
-        let headers = http_client
-            .post(path)
-            .json(&body)
-            .send()
-            .await?
-            .json::<AnisetteHeaders>()
-            .await?;
+        let headers: AnisetteHeaders =
+            server_json("headers", || http_client.post(&path).json(&body)).await?;
         match headers {
             AnisetteHeaders::GetHeadersError { message } => {
                 if message.contains("-45061") {
@@ -331,9 +372,25 @@ impl AnisetteClient {
         }
     }
 
-    /// Registers this computer with Apple through the server, giving up after a minute.
+    /// Registers this computer with Apple through the server, giving up after a minute. A set-up that fails partway (a
+    /// dropped socket, a bad answer from the server or Apple) starts again from the top, up to `TRIES` times: its steps
+    /// belong to one session, so can't be asked again one by one, and nothing is kept until the last succeeds.
     pub async fn provision(&self, state: &mut AnisetteState) -> Result<(), AnisetteError> {
-        tokio::time::timeout(Duration::from_secs(60), self.provision_steps(state))
+        let tries = async {
+            let mut attempt = 1;
+            loop {
+                match self.provision_steps(state).await {
+                    Ok(()) => return Ok(()),
+                    Err(e) if attempt < TRIES => {
+                        attempt += 1;
+                        log::warn!("Anisette server, set-up: {e}; starting again ({attempt} of {TRIES})");
+                        tokio::time::sleep(PAUSE * 2u32.pow(attempt - 2)).await;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(60), tries)
             .await
             .map_err(|_| anyhow!("The anisette server took too long to set this computer up"))?
     }
@@ -361,7 +418,11 @@ impl AnisetteClient {
 
         let provision_ws_url =
             format!("{}/v3/provisioning_session", self.url).replace("https://", "wss://");
-        let (mut connection, _) = connect_async(&provision_ws_url).await?;
+        // The server answers the opening in 1 to 15 s, and now and then never: a set-up that never opens is started
+        // again (`provision`) rather than holding the whole minute.
+        let (mut connection, _) = tokio::time::timeout(SOCKET_OPENS, connect_async(&provision_ws_url))
+            .await
+            .map_err(|_| anyhow!("The anisette server didn't open its set-up session"))??;
 
         #[derive(Deserialize)]
         #[serde(tag = "result")]

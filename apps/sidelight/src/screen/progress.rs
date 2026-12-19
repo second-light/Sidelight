@@ -142,6 +142,7 @@ impl ProgressScreen {
 
     /// The failed state; when the words name apps, asks the device what it calls them.
     fn fail(&mut self, raw: &str) -> Task<Message> {
+        log::warn!("Install failed: {raw}");
         let failure = failure(raw, self.apple_id_signed);
         self.progress = -1;
         self.end();
