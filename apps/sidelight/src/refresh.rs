@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use rust_i18n::t;
 use sidelight_core::developer::DeveloperSession;
-use sidelight_core::{AnisetteConfiguration, CertificateIdentity, MobileProvision};
+use sidelight_core::{CertificateIdentity, MobileProvision};
 use sidelight_store::{AccountStore, RefreshApp, RefreshDevice};
 use sidelight_utils::{Bundle, Device, Signer, SignerMode, SignerOptions};
 
@@ -149,6 +149,10 @@ impl Refresher {
                 );
                 continue;
             }
+            if store.sign_in_ended(&phone.account) {
+                log::debug!("{udid}'s apps wait for their Apple ID to sign in again");
+                continue;
+            }
             for app in &phone.apps {
                 if stopped.contains(&phone.account) || self.declined(&phone.account) {
                     break;
@@ -236,6 +240,10 @@ impl Refresher {
                             .unwrap()
                             .insert(app.path.clone(), (Instant::now() + RETRY_MAX, RETRY_MAX));
                         self.notice(&app.path, &signing_blocked_notice(&phone.account));
+                    }
+                    // Marked by `install::signed_in`: its other apps wait for the new sign-in too.
+                    Err(e) if sidelight_core::sign_in_ended(&e) => {
+                        stopped.insert(phone.account.clone());
                     }
                     Err(e) if e == FULL_INSTALL => {
                         self.local_only.lock().unwrap().insert(app.path.clone());
@@ -427,9 +435,7 @@ impl Refresher {
         let account = store
             .get_account(&phone.account)
             .ok_or_else(|| t!("error_account_gone", account = phone.account).to_string())?;
-        let anisette = AnisetteConfiguration::default().set_configuration_path(get_data_path());
-        let adsid = account.adsid().clone();
-        let session = DeveloperSession::new(adsid, account.xcode_gs_token().clone(), anisette)
+        let session = crate::install::signed_in(account)
             .await
             .map_err(|e| format!("Failed to create session: {}", e))?;
         let teams = session
@@ -883,6 +889,23 @@ pub(crate) fn note_signing(store_path: &Path, account: &str, outcome: Result<(),
             log::error!("Couldn't note whether Apple blocks an Apple ID's signing: {e}");
             false
         }
+    }
+}
+
+/// Apple has ended `account`'s saved sign-in: marked, so Settings, the tray and the window's box ask for a new sign-in
+/// and Auto Refresh leaves its apps alone until then; a notification says so once, while the window is closed.
+pub(crate) fn note_sign_in_ended(store_path: &Path, account: &str) {
+    let marked = AccountStore::load_sync(&Some(store_path.to_path_buf()))
+        .and_then(|mut store| store.set_sign_in_ended_sync(account, true));
+    match marked {
+        Ok(true) => {
+            log::warn!("Apple has ended the saved sign-in of {account}");
+            if !crate::screen::window_open() {
+                notice(&t!("notice_sign_in_ended", account = account));
+            }
+        }
+        Ok(false) => {}
+        Err(e) => log::error!("Couldn't note an ended sign-in: {e}"),
     }
 }
 

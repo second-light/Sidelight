@@ -97,6 +97,15 @@ pub fn plan(
         .selected_account()
         .map(|a| a.email().clone())
         .ok_or_else(|| t!("error_sign_in_first").to_string())?;
+    // Apple has ended a sign-in it would use: signed in again at the computer first.
+    let own = phone.listed(original_id).map(|_| &phone.account);
+    if [Some(&chosen), own]
+        .into_iter()
+        .flatten()
+        .any(|e| store.sign_in_ended(e))
+    {
+        return Err(t!("progress_sign_in_ended").to_string());
+    }
     let Some(listed) = phone.listed(original_id) else {
         return Ok(InstallPlan {
             account: chosen,
@@ -317,5 +326,22 @@ pub(crate) mod tests {
         let (s, dir) = store(&[], None, &[]);
         assert!(plan("com.game.one", &p, &s).is_err()); // signed out altogether
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// An Apple ID whose sign-in Apple ended is signed in again first, never swapped for a second copy.
+    #[test]
+    fn an_ended_sign_in_waits_for_signing_in_again() {
+        let p = phone("A", "iPad", None, &["com.game.one"]);
+        let accounts = ["own@example.com", "chosen@example.com"];
+        for (ended, app, refused) in [
+            ("own@example.com", "com.game.one", true),
+            ("own@example.com", "com.new.app", false), // not its Apple ID's app
+            ("chosen@example.com", "com.new.app", true),
+        ] {
+            let (mut s, dir) = store(&accounts, Some("chosen@example.com"), &[]);
+            s.set_sign_in_ended_sync(ended, true).unwrap();
+            assert_eq!(plan(app, &p, &s).is_err(), refused, "{ended} {app}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 }

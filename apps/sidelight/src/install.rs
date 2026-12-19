@@ -21,13 +21,20 @@ use sidelight_utils::{
 use crate::defaults::get_data_path;
 use crate::picker::{self, Choose};
 
-/// Signed in to Apple's developer services as `account`.
-async fn signed_in(account: &GsaAccount) -> Result<DeveloperSession, String> {
+/// Signed in to Apple's developer services as `account`; Apple ending its sign-in marks the Apple ID.
+pub(crate) async fn signed_in(account: &GsaAccount) -> Result<DeveloperSession, String> {
     let anisette = AnisetteConfiguration::default().set_configuration_path(get_data_path());
     let adsid = account.adsid().clone();
-    DeveloperSession::new(adsid, account.xcode_gs_token().clone(), anisette)
+    let session = DeveloperSession::new(adsid, account.xcode_gs_token().clone(), anisette)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    if let Err(e) = &session
+        && sidelight_core::sign_in_ended(e)
+    {
+        let saved = get_data_path().join("accounts.json");
+        crate::refresh::note_sign_in_ended(&saved, account.email());
+    }
+    session
 }
 
 /// The device kept awake (about 12.6 s on Wi-Fi) while Apple's part goes on; steps that reach the device wait for

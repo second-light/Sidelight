@@ -42,6 +42,7 @@ pub(crate) mod settings;
 mod settings_actions;
 pub(crate) mod sidestore;
 mod signed_out;
+pub(crate) use signed_out::window_open;
 mod top_bar;
 mod trust;
 mod tv_pairing;

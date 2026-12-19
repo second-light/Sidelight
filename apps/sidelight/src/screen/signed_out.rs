@@ -1,6 +1,8 @@
 //! The box telling that Apple has ended an Apple ID's sign-in (`AccountStore::sign_in_ended`), with Sign in again.
 //! It follows the saved settings: shown while the window is open, Later puts it off until the window opens again, and
 //! it goes once that Apple ID signs in again or is removed.
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use iced::Alignment::Center;
 use iced::Length::Fill;
 use iced::widget::{column, container, row, text};
@@ -13,9 +15,17 @@ use crate::appearance::{INTER, INTER_SEMIBOLD, Symbol, TEXT, balance, symbol};
 /// The room for the words: the box less its sides.
 const ROOM: f32 = 364.0;
 
+/// The main window is open: an ended sign-in shows as its box, not a notification.
+static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn window_open() -> bool {
+    WINDOW_OPEN.load(Ordering::Relaxed)
+}
+
 impl Sidelight {
     /// The box for the first Apple ID that needs signing in again, unless put off or a sign-in window is open.
     pub(super) fn offer_sign_in_again(&mut self) {
+        WINDOW_OPEN.store(self.main_window.is_some(), Ordering::Relaxed);
         if self.main_window.is_none() {
             self.put_off.clear();
             self.sign_in_again = None;
@@ -43,7 +53,10 @@ impl Sidelight {
         self.put_off.insert(email.clone());
         match go {
             true => self.open_login(Some(email)),
-            false => Task::none(),
+            false => {
+                self.install_after_sign_in = false;
+                Task::none()
+            }
         }
     }
 
