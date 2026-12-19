@@ -4,9 +4,9 @@
 
 # Sidelight
 
-**Sideload apps onto your Apple devices from Mac or Windows.**<br>
-Big updates in seconds, apps that stay signed even when your phone's not home, and no iTunes on Windows.<br>
-No certificate to buy: a free Apple ID is all you need. [Here's why](#no-certificate-to-buy).
+### Sideload apps onto your Apple devices from Mac or Windows.
+
+Big updates in seconds, no certificate to buy, and no iTunes on Windows.
 
 <a href="https://github.com/second-light/sidelight/releases/latest/download/Sidelight-macos-universal.dmg"><img src="images/download-mac.png" width="276" alt="Download for Mac"></a>
 <a href="https://github.com/second-light/sidelight/releases/latest/download/Sidelight-windows-x86_64-setup.exe"><img src="images/download-windows.png" width="276" alt="Download for Windows"></a>
