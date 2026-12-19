@@ -11,6 +11,8 @@ Newest first. Most entries link to the document that explains how the change wor
   program as it's built, and the build stops if one is ever missing. Its keyboard library is a current release
   (libxkbcommon 1.13.3), so it reads newer systems' keyboard data too.
   ([troubleshooting.md](docs/troubleshooting.md))
+- **The Linux AppImage carries the licence notice of every shared library it bundles.** Five (libcap, libdbus, liblzma,
+  libpcre and libselinux) had none, and the build now stops if any library is left without one.
 
 ## [1.2.0] - 2026-12-19
 

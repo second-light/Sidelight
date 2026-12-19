@@ -119,12 +119,16 @@ ifeq ($(APPIMAGE),1)
 		-Denable-xkbregistry=false -Denable-bash-completion=false -Dxkb-config-root=/usr/share/X11/xkb \
 		-Dx-locale-root=/usr/share/X11/locale -Dxkb-config-extra-path=/etc/xkb
 	ninja -C $(XKBDIR)/build
-	install -Dm644 $(XKBDIR)/src/LICENSE $(APPDIR)/usr/share/doc/libxkbcommon/copyright
+	for lib in libxkbcommon libxkbcommon-x11; do \
+		install -Dm644 $(XKBDIR)/src/LICENSE $(APPDIR)/usr/share/doc/$$lib/copyright; done
+# linuxdeploy fills the AppDir; every library's licence notice is checked (those it missed added), then it packs.
 	set -f; libraries=$$(tools/appimage-libraries.sh $(ARCH) $(OUT)/sidelight $(XKBDIR)/build) && \
-		LD_LIBRARY_PATH=$(XKBDIR)/build LDAI_RUNTIME_FILE=/tmp/appimage-runtime NO_STRIP=true /tmp/linuxdeploy.appimage \
-		--appimage-extract-and-run --appdir $(APPDIR) \
-		--executable $(OUT)/sidelight --desktop-file package/linux/$(APP_ID).desktop \
-		$$libraries --output appimage
+		deploy() { LD_LIBRARY_PATH=$(XKBDIR)/build LDAI_RUNTIME_FILE=/tmp/appimage-runtime NO_STRIP=true \
+		/tmp/linuxdeploy.appimage --appimage-extract-and-run --appdir $(APPDIR) \
+		--executable $(OUT)/sidelight --desktop-file package/linux/$(APP_ID).desktop $$libraries "$$@"; } && \
+		deploy && tools/appimage-licences.sh $(APPDIR) $(XKBDIR)/build && checked=$$(ls $(APPDIR)/usr/lib) && \
+		deploy --output appimage && { [ "$$checked" = "$$(ls $(APPDIR)/usr/lib)" ] || \
+		{ echo "linuxdeploy's packing run changed the libraries after the licence check" >&2; exit 1; }; }
 	mv Sidelight-$(ARCH).AppImage dist/Sidelight-$(SUFFIX).appimage
 	rm -rf /tmp/linuxdeploy.appimage /tmp/appimage-runtime /tmp/xkbcommon.tar.gz /tmp/meson.tar.gz $(XKBDIR) $(APPDIR)
 endif
