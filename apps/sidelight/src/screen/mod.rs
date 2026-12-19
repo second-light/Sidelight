@@ -2,7 +2,7 @@
 //! progress), the sign-in windows and the tray. Each page draws itself and does what is its own; what reaches
 //! further (devices, saved settings, Apple, installs, the apps kept for Auto Refresh) is done here and in
 //! install_flow.rs, kept_apps.rs and settings_actions.rs.
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::OnceLock;
 
 use iced::Length::{Fill, Shrink};
@@ -41,6 +41,7 @@ pub(crate) mod remote;
 pub(crate) mod settings;
 mod settings_actions;
 pub(crate) mod sidestore;
+mod signed_out;
 mod top_bar;
 mod trust;
 mod tv_pairing;
@@ -301,6 +302,8 @@ pub enum Message {
     /// A row picked in the question shown.
     Chose(usize),
     Answered(bool),
+    /// signed_out.rs's Sign in again (true) or Later.
+    SignInAgain(bool),
 
     // A test build's preview of Settings (remote::preview)
     PreviewShot(window::Screenshot),
@@ -358,6 +361,10 @@ pub struct Sidelight {
     install_after_sign_in: bool,
     /// Questions waiting for an answer, the first shown over the window.
     questions: VecDeque<ConfirmationRequest>,
+    /// The Apple ID signed_out.rs's box is for.
+    sign_in_again: Option<String>,
+    /// Put off with Later, until the window opens again.
+    put_off: BTreeSet<String>,
     /// The box pairing an Apple TV, while it shows.
     tv_pairing: Option<tv_pairing::Pairing>,
     /// A newer Sidelight offered, or being installed, over the window.
@@ -439,6 +446,8 @@ impl Sidelight {
             login_windows: HashMap::new(),
             install_after_sign_in: false,
             questions: VecDeque::new(),
+            sign_in_again: None,
+            put_off: BTreeSet::new(),
             tv_pairing: None,
             update: update::preview().or_else(|| {
                 crate::self_update::unfinished().map(|version| {
@@ -524,9 +533,12 @@ impl Sidelight {
             })
     }
 
-    /// The Apple ID sign-in window.
-    fn open_login(&mut self) -> Task<Message> {
-        let (window, opened) = login_window::LoginWindow::new();
+    /// The Apple ID sign-in window, filled in with `again` when that Apple ID signs in again.
+    fn open_login(&mut self, again: Option<String>) -> Task<Message> {
+        let (window, opened) = match again {
+            Some(email) => login_window::LoginWindow::for_apple_id(email),
+            None => login_window::LoginWindow::new(),
+        };
         let id = window.id();
         self.login_windows.insert(id, window);
         opened.map(move |message| Message::SignIn(id, message))
@@ -542,6 +554,7 @@ impl Sidelight {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        self.offer_sign_in_again();
         // The install page's Auto Refresh follows the chosen device, however it changed, until switched by hand.
         let phone = self
             .selected_device
@@ -955,6 +968,7 @@ impl Sidelight {
                 }
                 Task::none()
             }
+            Message::SignInAgain(go) => self.on_sign_in_again(go),
             Message::Answered(yes) => {
                 if let Some(question) = self.questions.pop_front() {
                     question.respond(yes);
@@ -963,7 +977,7 @@ impl Sidelight {
             }
             Message::TestScrollEnd => iced::widget::operation::snap_to_end(settings::SCROLL),
             Message::TestSignIn(step) => match (step, self.login_windows.keys().next().copied()) {
-                (None, _) => self.open_login(),
+                (None, _) => self.open_login(None),
                 (Some(step), Some(id)) => self.sign_in(id, step),
                 (Some(_), None) => Task::none(),
             },
@@ -1453,6 +1467,12 @@ impl Sidelight {
         // An install to a phone finishes first.
         let installing = matches!(&self.screen, Screen::Progress(p) if p.installing);
         if self.questions.is_empty()
+            && !installing
+            && let Some(email) = &self.sign_in_again
+        {
+            return stack![base, self.view_sign_in_again(email)].into();
+        }
+        if self.questions.is_empty()
             && let Some(add) = &self.add_certificate
         {
             let add = add.view(self.look(), &self.certificates);
@@ -1514,7 +1534,7 @@ impl Sidelight {
 
     /// A question before going on (a certificate reset, an app from another Apple ID), over the page it came from.
     fn view_question<'a>(&self, question: &'a ConfirmationRequest) -> Element<'a, Message> {
-        use appearance::{Symbol, style};
+        use appearance::Symbol;
         let look = self.look();
         let title = parts::box_title(Symbol::Alert, look.amber_dot, question.title.clone());
         let words = parts::box_words(look, question.message.clone());
@@ -1537,16 +1557,7 @@ impl Sidelight {
                 container(Self::view_choices(look, question)).padding(iced::padding::bottom(16)),
             );
         }
-        let dialog = container(body.push(answers).width(Fill))
-            .width(400)
-            .padding(iced::Padding::new(18.0).bottom(16.0))
-            .style(move |_| style::menu_box(look, 14.0));
-        // Over the whole window, title bar too; opaque, so nothing behind it can be pressed meanwhile.
-        iced::widget::opaque(
-            container(dialog)
-                .center(Fill)
-                .style(move |_| style::scrim(look)),
-        )
+        parts::over_window(look, body.push(answers).width(Fill))
     }
 
     /// A question's rows, each with a ring that fills in when it's picked, its name and the line below.

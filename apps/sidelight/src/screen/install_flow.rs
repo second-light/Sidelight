@@ -96,7 +96,7 @@ impl Sidelight {
             package::Message::Back => Task::done(Message::Back),
             package::Message::ChangeAccount | package::Message::AddAppleId => {
                 let _ = page.update(package::Message::Menu(None));
-                self.open_login()
+                self.open_login(None)
             }
             package::Message::PickAppleId(email) => {
                 let _ = page.update(package::Message::Menu(None));
@@ -134,7 +134,7 @@ impl Sidelight {
                     && signed_in.is_none() =>
             {
                 self.install_after_sign_in = true;
-                self.open_login()
+                self.open_login(None)
             }
             package::Message::RequestInstallation => self.start_install(),
             message => page.update(message).map(Message::Install),
