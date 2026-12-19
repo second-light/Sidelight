@@ -99,10 +99,11 @@ ifeq ($(APPIMAGE),1)
 	printf '%s  %s\n' $(LINUXDEPLOY_SHA256_$(ARCH)) /tmp/linuxdeploy.appimage \
 		$(RUNTIME_SHA256_$(ARCH)) /tmp/appimage-runtime | sha256sum --check --strict -
 	chmod +x /tmp/linuxdeploy.appimage
-	set -f; LDAI_RUNTIME_FILE=/tmp/appimage-runtime NO_STRIP=true /tmp/linuxdeploy.appimage \
+	set -f; libraries=$$(tools/appimage-libraries.sh $(ARCH) $(OUT)/sidelight) && \
+		LDAI_RUNTIME_FILE=/tmp/appimage-runtime NO_STRIP=true /tmp/linuxdeploy.appimage \
 		--appimage-extract-and-run --appdir $(APPDIR) \
 		--executable $(OUT)/sidelight --desktop-file package/linux/$(APP_ID).desktop \
-		$$(tools/appimage-libraries.sh $(ARCH)) --output appimage
+		$$libraries --output appimage
 	mv Sidelight-$(ARCH).AppImage dist/Sidelight-$(SUFFIX).appimage
 	rm -rf /tmp/linuxdeploy.appimage /tmp/appimage-runtime $(APPDIR)
 endif

@@ -4,6 +4,12 @@ Newest first. Most entries link to the document that explains how the change wor
 
 ## [Unreleased]
 
+### Fixed
+- **The Linux AppImage closed as soon as it opened on X11 desktops without `libxkbcommon-x11`** (a bare Ubuntu 22.04,
+  minimal Xfce or MATE installs). The AppImage now carries every library the window opens while running that a
+  system may lack, found by name in the program as it's built, and the build stops if one is ever missing.
+  ([troubleshooting.md](docs/troubleshooting.md))
+
 ## [1.2.0] - 2026-12-19
 
 ### Added
