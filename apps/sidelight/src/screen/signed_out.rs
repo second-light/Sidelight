@@ -1,13 +1,17 @@
 //! The box telling that Apple has ended an Apple ID's sign-in (`AccountStore::sign_in_ended`), with Sign in again.
 //! It follows the saved settings: shown while the window is open, Later puts it off until the window opens again, and
 //! it goes once that Apple ID signs in again or is removed.
+use iced::Alignment::Center;
 use iced::Length::Fill;
-use iced::widget::{column, container};
-use iced::{Element, Task};
+use iced::widget::{column, container, row, text};
+use iced::{Element, Task, padding};
 use rust_i18n::t;
 
-use super::{Message, Sidelight, parts, update};
-use crate::appearance::Symbol;
+use super::{Message, Sidelight, parts};
+use crate::appearance::{INTER, INTER_SEMIBOLD, Symbol, TEXT, balance, symbol};
+
+/// The room for the words: the box less its sides.
+const ROOM: f32 = 364.0;
 
 impl Sidelight {
     /// The box for the first Apple ID that needs signing in again, unless put off or a sign-in window is open.
@@ -43,10 +47,19 @@ impl Sidelight {
         }
     }
 
+    /// Centred, in even lines (DECISIONS: words in a box), the buttons across the box.
     pub(super) fn view_sign_in_again<'a>(&self, email: &str) -> Element<'a, Message> {
         let look = self.look();
-        let title = t!("sign_in_ended_title").to_string();
-        let words = t!("sign_in_ended_message", account = email).to_string();
+        let title = text(t!("sign_in_ended_title"))
+            .size(14)
+            .font(INTER_SEMIBOLD);
+        let title = row![symbol(Symbol::Alert, 16.0, look.amber_dot), title].spacing(9);
+        let words = t!("sign_in_ended_message", account = email);
+        let lines: Vec<String> = words
+            .lines()
+            .map(|line| balance(line, ROOM, TEXT, INTER))
+            .collect();
+        let words = parts::centred(lines.join("\n"), TEXT, 1.45, look.dim, INTER);
         let answers = parts::choices(
             look,
             (t!("update_later").into(), Some(Message::SignInAgain(false))),
@@ -56,10 +69,10 @@ impl Sidelight {
             ),
         );
         let body = column![
-            parts::box_title(Symbol::Alert, look.amber_dot, title),
-            container(update::said(look, words)).padding(parts::indent(8.0, 16.0)),
+            title.align_y(Center),
+            container(words).padding(padding::top(8).bottom(16)),
             answers
         ];
-        parts::over_window(look, body.width(Fill))
+        parts::over_window(look, body.align_x(Center).width(Fill))
     }
 }

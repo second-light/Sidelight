@@ -246,7 +246,7 @@ fn headed<'a>(
 }
 
 /// Words under a title, each sentence the box sets on its own line wrapped evenly.
-pub(super) fn said<'a, M: 'a>(look: Look, words: String) -> Element<'a, M> {
+fn said<'a>(look: Look, words: String) -> Element<'a, Message> {
     let lines: Vec<String> = words
         .lines()
         .map(|line| balance(line, WORDS_W, appearance::TEXT, INTER))

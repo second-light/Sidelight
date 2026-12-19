@@ -122,6 +122,22 @@ pub(super) fn at_start<'a, M: 'a>(part: impl Into<Element<'a, M>>) -> Element<'a
     container(part).width(Fill).into()
 }
 
+/// Lines already balanced, each centred.
+pub(super) fn centred<'a>(
+    lines: String,
+    size: f32,
+    height: f32,
+    color: Color,
+    font: iced::Font,
+) -> text::Text<'a> {
+    text(lines)
+        .size(size)
+        .line_height(height)
+        .color(color)
+        .font(font)
+        .align_x(Center)
+}
+
 /// A box 400 wide over the whole window, title bar too; opaque, so nothing behind it can be pressed meanwhile.
 pub(super) fn over_window<'a, M: 'a>(
     look: Look,
