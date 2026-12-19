@@ -267,7 +267,6 @@ pub(crate) async fn install_waiting_with<R: Reach>(
         device = app.device_name,
         version = version
     ));
-    // What the window's finished page would have said, as notices of their own.
     for note in &put.notes {
         reach.notice(note);
     }

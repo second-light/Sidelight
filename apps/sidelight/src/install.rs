@@ -84,8 +84,7 @@ pub(crate) enum SignWith {
     Certificate(OwnCertificate),
 }
 
-/// What an install did: the app as it went on, its bundle ID and the team that signed it (for an app that updates
-/// from GitHub).
+/// What an install did: the app's bundle ID and the team that signed it (for an app that updates from GitHub).
 #[derive(Debug, Default)]
 pub(crate) struct Installed {
     pub bundle_id: Option<String>,
@@ -94,8 +93,7 @@ pub(crate) struct Installed {
     pub os_version: Option<String>,
 }
 
-/// Signs, installs or saves the app, sending each step to `steps` as its words and how far it has got, and the
-/// finished page's notes (add-ons left out, a step on the device before the app opens) before the last.
+/// Signs, installs or saves the app, sending each step to `steps` as its words and how far it has got (`finished`).
 pub(crate) async fn run_installation(
     package: &Package,
     device: Option<&Device>,
@@ -671,7 +669,6 @@ pub(crate) async fn fetch_teams(
 mod tests {
     use super::*;
 
-    /// A note sent after the last step was never shown (the page had stopped listening), so the notes go first.
     #[test]
     fn the_notes_go_before_the_last_step() {
         let (steps, said) = std::sync::mpsc::channel();

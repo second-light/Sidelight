@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -69,6 +69,21 @@ fn server(
         }
     });
     (url, heard)
+}
+
+/// A server that counts the requests it takes, each handled by `take`.
+fn counting(take: fn(TcpStream)) -> (String, Arc<Mutex<u32>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let knocks = Arc::new(Mutex::new(0));
+    let counted = knocks.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            *counted.lock().unwrap() += 1;
+            take(stream);
+        }
+    });
+    (url, knocks)
 }
 
 /// A folder holding a provisioned machine identity, as Sidelight keeps one, so the provider asks for headers at once.
@@ -171,24 +186,17 @@ fn a_refused_rate_is_final_at_once() {
 #[test]
 fn a_server_slow_to_fail_is_not_asked_again() {
     // A gateway that says 502 only after a wait of its own: asking it again would only hold up the next server.
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let knocks = Arc::new(Mutex::new(0));
-    let counted = knocks.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut reader = BufReader::new(stream);
-            let mut line = String::from(".");
-            while !matches!(line.as_str(), "\r\n" | "") {
-                line.clear();
-                let _ = reader.read_line(&mut line);
-            }
-            *counted.lock().unwrap() += 1;
-            std::thread::sleep(std::time::Duration::from_secs(11));
-            let answer =
-                "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad";
-            let _ = reader.get_mut().write_all(answer.as_bytes());
+    let (url, knocks) = counting(|stream| {
+        let mut reader = BufReader::new(stream);
+        let mut line = String::from(".");
+        while !matches!(line.as_str(), "\r\n" | "") {
+            line.clear();
+            let _ = reader.read_line(&mut line);
         }
+        std::thread::sleep(std::time::Duration::from_secs(11));
+        let answer =
+            "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad";
+        let _ = reader.get_mut().write_all(answer.as_bytes());
     });
     let error = headers(url, &provisioned("slow")).unwrap_err();
     assert!(
@@ -218,16 +226,8 @@ fn the_servers_own_error_is_taken_whatever_its_status() {
 #[test]
 fn a_dropped_connection_is_asked_again() {
     // A server that hangs up without answering (a closed port is no test here: some networks drop the knock).
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let knocks = Arc::new(Mutex::new(0));
-    let counted = knocks.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut line = String::new();
-            let _ = BufReader::new(&stream).read_line(&mut line);
-            *counted.lock().unwrap() += 1;
-        }
+    let (url, knocks) = counting(|stream| {
+        let _ = BufReader::new(&stream).read_line(&mut String::new());
     });
     let error = headers(url, &provisioned("dropped")).unwrap_err();
     assert!(
