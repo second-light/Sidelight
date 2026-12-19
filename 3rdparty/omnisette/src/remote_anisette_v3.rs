@@ -219,27 +219,41 @@ fn make_reqwest() -> Result<Client, AnisetteError> {
 const TRIES: u32 = 3;
 /// The wait before the second try; it doubles for each try after.
 const PAUSE: Duration = Duration::from_secs(1);
-/// The longest wait for the set-up session's socket to open (measured 19 December 2026: 1 to 15 s, or never).
-const SOCKET_OPENS: Duration = Duration::from_secs(20);
+/// A question is asked again only this soon after its first try: a server slow to fail (a gateway's own wait, a 522
+/// after 15 s) is left, as another answers sooner.
+const RETRY_WITHIN: Duration = Duration::from_secs(10);
+/// The longest wait for the set-up session's server to open the session or say its next step (measured 19 December
+/// 2026, 10 tries: it opened in 1 to 29 s, 7 within 20, or never; once open, each step came within 3 s).
+const SERVER_ANSWERS: Duration = Duration::from_secs(20);
+
+/// The set-up session's failures on the server's side, which start it again (`provision`).
+const NOT_OPENED: &str = "The anisette server didn't open its set-up session";
+const WENT_QUIET: &str = "The anisette server went quiet during setup";
+const HUNG_UP: &str = "The anisette server hung up during setup";
 
 /// The anisette server's JSON answer to `request`, read whatever its status (a server may say "not provisioned" with
 /// a 500). Public servers drop the odd request: an answer that isn't the JSON expected (a gateway's "502 Bad Gateway"
-/// in plain text), a server error, a refused rate (429) or a lost connection is asked again, up to `TRIES` times, so
-/// one bad answer doesn't fail a sign-in, install or refresh. Any other refusal is final at once, and so is a timeout.
+/// in plain text), a server error or a connection dropped before the answer is asked again, up to `TRIES` times within
+/// `RETRY_WITHIN`, so one bad answer doesn't fail a sign-in, install or refresh. A server that can't be reached, a
+/// refused rate (429), any other refusal and a timeout are final at once.
 async fn server_json<T: serde::de::DeserializeOwned>(
     what: &str,
     request: impl Fn() -> RequestBuilder,
 ) -> Result<T, AnisetteError> {
+    let began = std::time::Instant::now();
     let mut why = String::new();
     for attempt in 1..=TRIES {
         if attempt > 1 {
+            if began.elapsed() > RETRY_WITHIN {
+                return Err(anyhow!("Anisette server, {what}: {why}").into());
+            }
             log::warn!("Anisette server, {what}: {why}; asking again ({attempt} of {TRIES})");
             tokio::time::sleep(PAUSE * 2u32.pow(attempt - 2)).await;
         }
         let answer = match request().send().await {
             Ok(answer) => answer,
-            Err(e) if !e.is_timeout() && (e.is_connect() || e.is_request()) => {
-                why = format!("couldn't be reached ({e})");
+            Err(e) if !e.is_timeout() && e.is_request() && !e.is_connect() => {
+                why = format!("dropped the connection ({e})");
                 continue;
             }
             Err(e) => return Err(e.into()),
@@ -256,9 +270,7 @@ async fn server_json<T: serde::de::DeserializeOwned>(
         match serde_json::from_slice::<T>(&body) {
             Ok(value) => return Ok(value),
             Err(_) if status.is_success() => why = "its answer isn't the JSON expected".into(),
-            Err(_) if status.is_server_error() || status.as_u16() == 429 => {
-                why = format!("answered {status}");
-            }
+            Err(_) if status.is_server_error() => why = format!("answered {status}"),
             Err(_) => return Err(anyhow!("Anisette server, {what}: answered {status}").into()),
         }
     }
@@ -372,18 +384,21 @@ impl AnisetteClient {
         }
     }
 
-    /// Registers this computer with Apple through the server, giving up after a minute. A set-up that fails partway (a
-    /// dropped socket, a bad answer from the server or Apple) starts again from the top, up to `TRIES` times: its steps
-    /// belong to one session, so can't be asked again one by one, and nothing is kept until the last succeeds.
+    /// Registers this computer with Apple through the server, giving up after a minute. A set-up the server fails
+    /// partway (`servers_fault`) starts again from the top, up to `TRIES` times: its steps belong to one session, so
+    /// can't be asked again one by one, and nothing is kept until the last succeeds. Apple's own refusals are final at
+    /// once, so an outage there isn't met with a burst of set-ups.
     pub async fn provision(&self, state: &mut AnisetteState) -> Result<(), AnisetteError> {
         let tries = async {
             let mut attempt = 1;
             loop {
                 match self.provision_steps(state).await {
                     Ok(()) => return Ok(()),
-                    Err(e) if attempt < TRIES => {
+                    Err(e) if attempt < TRIES && servers_fault(&e) => {
                         attempt += 1;
-                        log::warn!("Anisette server, set-up: {e}; starting again ({attempt} of {TRIES})");
+                        log::warn!(
+                            "Anisette server, set-up: {e}; starting again ({attempt} of {TRIES})"
+                        );
                         tokio::time::sleep(PAUSE * 2u32.pow(attempt - 2)).await;
                     }
                     Err(e) => return Err(e),
@@ -418,11 +433,12 @@ impl AnisetteClient {
 
         let provision_ws_url =
             format!("{}/v3/provisioning_session", self.url).replace("https://", "wss://");
-        // The server answers the opening in 1 to 15 s, and now and then never: a set-up that never opens is started
-        // again (`provision`) rather than holding the whole minute.
-        let (mut connection, _) = tokio::time::timeout(SOCKET_OPENS, connect_async(&provision_ws_url))
-            .await
-            .map_err(|_| anyhow!("The anisette server didn't open its set-up session"))??;
+        // The server answers the opening in seconds, now and then in 20 to 30 s or never: a set-up that doesn't open in
+        // time, or goes quiet, is started again (`provision`) rather than holding the whole minute.
+        let (mut connection, _) =
+            tokio::time::timeout(SERVER_ANSWERS, connect_async(&provision_ws_url))
+                .await
+                .map_err(|_| anyhow!(NOT_OPENED))??;
 
         #[derive(Deserialize)]
         #[serde(tag = "result")]
@@ -440,9 +456,10 @@ impl AnisetteClient {
         }
 
         loop {
-            let data = match connection.next().await {
-                Some(data) => data?,
-                None => return Err(anyhow!("The anisette server hung up during setup").into()),
+            let data = match tokio::time::timeout(SERVER_ANSWERS, connection.next()).await {
+                Err(_) => return Err(anyhow!(WENT_QUIET).into()),
+                Ok(Some(data)) => data?,
+                Ok(None) => return Err(anyhow!(HUNG_UP).into()),
             };
             if data.is_text() {
                 let txt = data.to_text()?;
@@ -531,16 +548,54 @@ impl AnisetteClient {
                     ProvisionInput::ProvisioningSuccess { adi_pb } => {
                         debug!("ProvisioningSuccess");
                         state.adi_pb = Some(base64_decode(&adi_pb)?);
-                        connection.close(None).await?;
+                        // Set up: a goodbye the server doesn't take (it may have hung up already) changes nothing.
+                        let _ = connection.close(None).await;
                         break;
                     }
                 }
             } else if data.is_close() {
-                return Err(anyhow!("The anisette server hung up during setup").into());
+                return Err(anyhow!(HUNG_UP).into());
             }
         }
 
         Ok(())
+    }
+}
+
+/// Whether a set-up failed on the anisette server's side (its socket or its messages) rather than at Apple (the
+/// lookup, its answers, its requests): only then is it started again.
+fn servers_fault(e: &AnisetteError) -> bool {
+    match e {
+        AnisetteError::WsError(_) | AnisetteError::SerdeError(_) => true,
+        AnisetteError::Anyhow(e) => {
+            [NOT_OPENED, WENT_QUIET, HUNG_UP].contains(&e.to_string().as_str())
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod set_up {
+    use super::*;
+
+    #[test]
+    fn only_the_servers_failures_start_a_set_up_again() {
+        for words in [NOT_OPENED, WENT_QUIET, HUNG_UP] {
+            assert!(servers_fault(&anyhow!(words).into()), "{words}");
+        }
+        let bad_message = serde_json::from_str::<u8>("{").unwrap_err();
+        assert!(servers_fault(&bad_message.into()));
+        let empty = plist::Value::Dictionary(Default::default());
+        let apple = apple_text(&empty, &["Response", "spim"]);
+        assert!(
+            !servers_fault(&apple.unwrap_err()),
+            "Apple's answer without its step"
+        );
+        let apple_page = plist::Value::from_reader(Cursor::new("<html>")).unwrap_err();
+        assert!(
+            !servers_fault(&apple_page.into()),
+            "Apple's answer that isn't a plist"
+        );
     }
 }
 

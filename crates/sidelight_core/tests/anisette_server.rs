@@ -156,6 +156,49 @@ fn a_refusal_is_final_at_once() {
 }
 
 #[test]
+fn a_refused_rate_is_final_at_once() {
+    // Asking again within seconds doesn't help a server limiting its rate.
+    let (url, heard) = server(&[
+        INFO,
+        ("/v3/get_headers", "429 Too Many Requests", "slow down"),
+        HEADERS,
+    ]);
+    let error = headers(url, &provisioned("rate")).unwrap_err();
+    assert!(error.contains("429"), "{error}");
+    assert_eq!(heard.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_server_slow_to_fail_is_not_asked_again() {
+    // A gateway that says 502 only after a wait of its own: asking it again would only hold up the next server.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let knocks = Arc::new(Mutex::new(0));
+    let counted = knocks.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream);
+            let mut line = String::from(".");
+            while !matches!(line.as_str(), "\r\n" | "") {
+                line.clear();
+                let _ = reader.read_line(&mut line);
+            }
+            *counted.lock().unwrap() += 1;
+            std::thread::sleep(std::time::Duration::from_secs(11));
+            let answer =
+                "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad";
+            let _ = reader.get_mut().write_all(answer.as_bytes());
+        }
+    });
+    let error = headers(url, &provisioned("slow")).unwrap_err();
+    assert!(
+        error.contains("502 Bad Gateway") && !error.contains("tries"),
+        "{error}"
+    );
+    assert_eq!(*knocks.lock().unwrap(), 1);
+}
+
+#[test]
 fn the_servers_own_error_is_taken_whatever_its_status() {
     // As before: the server's own error in its JSON (a "not provisioned" is answered by setting up again).
     let (url, heard) = server(&[
@@ -188,7 +231,7 @@ fn a_dropped_connection_is_asked_again() {
     });
     let error = headers(url, &provisioned("dropped")).unwrap_err();
     assert!(
-        error.contains("couldn't be reached") && error.contains("3 tries"),
+        error.contains("dropped the connection") && error.contains("3 tries"),
         "{error}"
     );
     assert_eq!(*knocks.lock().unwrap(), 3);
