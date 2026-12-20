@@ -617,3 +617,17 @@ device_view_unreadable = "Не вдалося прочитати %{device}: %{er
 device_view_no_answer = "пристрій не відповів. Розблокуйте його, тримайте поруч і спробуйте ще раз."
 device_view_none = "Немає"
 device_view_away = "%{device} зараз не підключено. Тут те, що було на ньому під час останнього читання."
+
+# Add-ons: an app's widgets, share buttons and keyboards, chosen on the install page
+options_addons = "Доповнення"
+options_addons_remove_all = "Прибрати все"
+options_addons_keep_all = "Залишити все"
+options_addons_note = "Кожне доповнення використовує один із 10 App ID на тиждень безплатного Apple ID."
+addon_widget = "Віджет"
+addon_share = "Поділитися"
+addon_keyboard = "Клавіатура"
+addon_safari = "Safari"
+addon_notifications = "Сповіщення"
+addon_siri = "Siri"
+addon_messages = "Повідомлення"
+addon_files = "Файли"
