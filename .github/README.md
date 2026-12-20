@@ -64,7 +64,7 @@ phone through the Reminders app. It'll never put an older version back over one 
 
 ### Apps and Profiles
 
-See what's on your iPhone, iPad or Apple TV: every app you've sideloaded, with its icon and the days it has left, and
+See what's on your iPhone, iPad or Apple TV: every app you've sideloaded, with its icon and the days it has left and
 the profiles that keep those apps opening. Apps on Auto Refresh come first, each with a menu to renew it now or stop
 refreshing it. Profiles that have run out or been replaced can be cleared in one go, and the ones your apps still need
 are never touched. It's in Settings, under This device.
