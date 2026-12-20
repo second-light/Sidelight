@@ -16,6 +16,8 @@ use crate::install::long_date;
 /// The page's scroll area.
 pub const SCROLL: &str = "device-view";
 const DAY: u64 = 24 * 3600;
+/// An app's icon in its row.
+const ICON: f32 = 32.0;
 /// Fewer days left than this, and the words are amber.
 const SOON: u64 = 2;
 
@@ -57,6 +59,7 @@ pub struct App {
     pub kept: bool,
     /// When the newest profile for it runs out.
     pub ends: Option<SystemTime>,
+    pub icon: Option<iced::widget::image::Handle>,
 }
 
 /// A provisioning profile on the device.
@@ -405,10 +408,13 @@ fn app_row<'a>(look: Look, app: &'a App, now: SystemTime) -> Element<'a, Message
         name = name.push(tag(look, "Sidelight".into()));
     }
     let below = format!("{} · {}", app.bundle_id, app.version);
+    // Sidelight's mark goes under a name too long to leave room beside it.
+    let name = name.wrap().vertical_spacing(2);
     let names = column![name, words(below, appearance::TEXT_HELP, look.dim)]
         .spacing(2)
         .width(Fill);
-    let mut parts = row![names].spacing(12).align_y(Center);
+    let icon = super::package::icon_picture(look, app.icon.clone(), ICON, 1.0);
+    let mut parts = row![icon, names].spacing(12).align_y(Center);
     if let Some(ends) = app.ends {
         let (said, ink) = left_words(ends, now, look);
         parts = parts.push(words(said, appearance::TEXT_HELP, ink));
@@ -460,13 +466,26 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
         if days < 0 { now - span } else { now + span }
     };
     let team = "Alex Doe (A1B2C3D4E5)";
+    // `SIDELIGHT_PREVIEW_LONG`: a long name, to see it wrap clear of the row's right side.
+    let long = std::env::var_os("SIDELIGHT_PREVIEW_LONG").is_some();
     let app = |name: &str, id: &str, version: &str, ours: bool, kept: bool, days: i64| App {
-        name: name.into(),
+        name: match (long, name) {
+            (true, "Pixel Arcade") => "Pixel Arcade: The Complete Retro Collection".into(),
+            _ => name.into(),
+        },
         bundle_id: id.into(),
         version: version.into(),
         ours,
         kept,
         ends: Some(at(days)),
+        // `SIDELIGHT_PREVIEW_ICONS`: a folder of made-up icons, each named as the app, lower case, no spaces.
+        icon: std::env::var_os("SIDELIGHT_PREVIEW_ICONS")
+            .map(|dir| {
+                std::path::PathBuf::from(dir)
+                    .join(format!("{}.png", name.replace(' ', "").to_lowercase()))
+            })
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|data| super::package::icon_handle_from_bytes(&data)),
     };
     let apps = vec![
         app(
@@ -478,17 +497,17 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
             5,
         ),
         app(
-            "SideStore",
-            "com.SideStore.SideStore.A1B2C3D4E5",
-            "0.6.2",
+            "Tune Box",
+            "com.example.tunebox.A1B2C3D4E5",
+            "1.8",
             true,
             true,
             6,
         ),
         app(
-            "LiveContainer",
-            "com.kdt.livecontainer.A1B2C3D4E5",
-            "3.4.0",
+            "Star Maps",
+            "com.example.starmaps.A1B2C3D4E5",
+            "3.0.2",
             true,
             false,
             1,
@@ -523,8 +542,8 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
     };
     let profiles = vec![
         profile("com.example.pixelarcade.A1B2C3D4E5", 5, false),
-        profile("com.SideStore.SideStore.A1B2C3D4E5", 6, false),
-        profile("com.kdt.livecontainer.A1B2C3D4E5", 1, false),
+        profile("com.example.tunebox.A1B2C3D4E5", 6, false),
+        profile("com.example.starmaps.A1B2C3D4E5", 1, false),
         Profile {
             name: "Retro Notes Development".into(),
             app: Some("Retro Notes".into()),
@@ -535,7 +554,7 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
         },
         profile("com.example.pixelarcade.A1B2C3D4E5", -2, true),
         profile("com.example.pixelarcade.A1B2C3D4E5", 4, true),
-        profile("com.SideStore.SideStore.A1B2C3D4E5", -9, true),
+        profile("com.example.tunebox.A1B2C3D4E5", -9, true),
         profile("com.example.skyjournal.A1B2C3D4E5", -3, false),
     ];
     let (mut apps, mut profiles) = (apps, profiles);
