@@ -66,8 +66,10 @@ fn id_not_prefixed(raw: &str) -> Option<String> {
                 let start = path.rfind(['/', '\\', '"', '\'']).map_or(0, |i| i + 1);
                 Some(format!("{}.appex", &path[start..])).filter(|_| start < path.len())
             });
-            let bundle = named.unwrap_or_else(|| t!("progress_unnamed_extension").to_string());
-            t!("progress_bundle_id", bundle = bundle).to_string()
+            match named {
+                Some(bundle) => t!("progress_bundle_id", bundle = bundle).to_string(),
+                None => t!("progress_bundle_id_unnamed").to_string(),
+            }
         })
 }
 
@@ -202,7 +204,12 @@ mod tests {
     fn an_extension_whose_id_does_not_start_with_its_apps_is_named_in_plain_words() {
         let raw = "Appex bundle at \"/Payload/Spotify.app/Watch/WatchApp.app/PlugIns/WatchWidgetExtension.appex\" with identifier \"old.widget\" does not have expected identifier prefix \"new.watch.\"";
         let shown = plain_error(raw).body;
-        for words in ["WatchWidgetExtension.appex", "Add-ons list", "Apple Watch"] {
+        for words in [
+            "WatchWidgetExtension.appex",
+            "Add-ons list",
+            "Apple Watch",
+            "Tweaks list",
+        ] {
             assert!(shown.contains(words), "{shown}");
         }
         assert_eq!(

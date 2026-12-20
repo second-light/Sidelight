@@ -957,7 +957,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sidelight-watch-out-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let bundle = app(&dir, &[], true);
-        let watch = add_watch_app(&bundle);
+        add_watch_app(&bundle);
         let named = |bundle: &Bundle| {
             let mut names: Vec<_> = entitled_parts(bundle)
                 .unwrap()
@@ -998,7 +998,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sidelight-watch-ids-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let bundle = app(&dir, &[], true);
-        let root = bundle.bundle_dir().clone();
         let main = bundle.get_bundle_identifier().unwrap();
         add_watch_app(&bundle);
         let mut signer = Signer::new(None, SignerOptions::default());

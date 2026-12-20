@@ -107,7 +107,7 @@ impl Bundle {
 
     /// Gives this app a new ID and every app and extension inside it the new ID in place of the old at its start,
     /// as installd requires (an extension's ID starts with its app's). The IDs that tie a Watch app or extension to
-    /// its phone app are changed with them. A part whose ID doesn't start with its parent's keeps its own. Each
+    /// its phone app are changed with them. A part whose ID doesn't start with the ID of a part above it keeps its own. Each
     /// file is written only when something changed.
     pub fn rewrite_identifiers(&self, new_id: &str) -> Result<(), Error> {
         let parts: Vec<_> = self
@@ -122,17 +122,21 @@ impl Bundle {
             let Some(old) = part.get_bundle_identifier() else {
                 continue;
             };
-            let parent = part
+            // The nearest part above whose ID this one's starts with (a WatchKit 1 Watch app sits in an extension
+            // but is named under the phone app).
+            let mut above = part
                 .bundle_dir
                 .ancestors()
                 .skip(1)
-                .find_map(|dir| originals.get(dir));
-            let new = match parent {
+                .filter_map(|dir| originals.get(dir));
+            let new = match above.clone().next() {
                 None => Some(new_id.to_owned()),
-                Some(parent) => old
-                    .strip_prefix(parent.as_str())
-                    .filter(|rest| rest.starts_with('.'))
-                    .map(|rest| format!("{}{rest}", changes.get(parent).unwrap_or(parent))),
+                Some(_) => above.find_map(|parent| {
+                    let rest = old
+                        .strip_prefix(parent.as_str())
+                        .filter(|r| r.starts_with('.'))?;
+                    Some(format!("{}{rest}", changes.get(parent).unwrap_or(parent)))
+                }),
             };
             if let Some(new) = new.filter(|new| *new != old) {
                 changes.insert(old.clone(), new);
@@ -198,14 +202,16 @@ fn parts_inside(folder: &Path) -> Result<Vec<Bundle>, Error> {
             }
             if name.contains('.') {
                 if let Ok(bundle) = Bundle::new(&path) {
-                    let inside = parts_inside(&bundle.bundle_dir).ok();
+                    let inside = (!path.is_symlink())
+                        .then(|| parts_inside(&bundle.bundle_dir).ok())
+                        .flatten();
                     found.push(bundle);
                     found.extend(inside.into_iter().flatten());
                     continue;
                 }
             }
         }
-        if path.is_dir() {
+        if path.is_dir() && !path.is_symlink() {
             found.extend(parts_inside(&path).into_iter().flatten());
         }
     }
@@ -319,6 +325,38 @@ mod tests {
             .unwrap()
             .to_owned();
         assert_eq!(tie, "a.b.TEAM.watch");
+    }
+
+    #[test]
+    fn an_old_watch_app_inside_its_extension_is_named_under_the_phone_app() {
+        let dir = crate::Stage::new("ids").unwrap();
+        let app = made(
+            &dir.path().join("Game.app"),
+            &[("CFBundleIdentifier", "a.b")],
+        );
+        let kit = app.join("PlugIns/Kit.appex");
+        made(&kit, &[("CFBundleIdentifier", "a.b.watchkitextension")]);
+        let watch = kit.join("Kit App.app");
+        made(&watch, &[("CFBundleIdentifier", "a.b.watchkitapp")]);
+        Bundle::new(&app)
+            .unwrap()
+            .rewrite_identifiers("a.b.TEAM")
+            .unwrap();
+        assert_eq!(id_of(&kit), "a.b.TEAM.watchkitextension");
+        assert_eq!(id_of(&watch), "a.b.TEAM.watchkitapp");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_an_app_above_is_not_followed_forever() {
+        let dir = crate::Stage::new("ids").unwrap();
+        let app = made(
+            &dir.path().join("Game.app"),
+            &[("CFBundleIdentifier", "a.b")],
+        );
+        std::os::unix::fs::symlink(&app, app.join("Loop.app")).unwrap();
+        let found = Bundle::new(&app).unwrap().collect_bundles_sorted().unwrap();
+        assert!(found.len() <= 2, "{}", found.len());
     }
 
     #[test]

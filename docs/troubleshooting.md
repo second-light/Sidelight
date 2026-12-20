@@ -239,7 +239,7 @@ Apple doesn't publish these numbers; they are what sideloading tools consistentl
   widgets too, the new ID in place of the old at its start. An extension that never started with its app's ID (an odd app, or
   one added with Add Bundle) keeps its own ID, and the phone refuses it.
 - What to do: the failed screen names the extension. Untick it in the Add-ons list under More options (or untick the Apple Watch
-  app that holds it) and install again ([add-ons.md](add-ons.md)).
+  app that holds it), or take it out of the Tweaks list if you added it there, and install again ([add-ons.md](add-ons.md)).
 
 ### "Installed with another Apple ID"
 - Cause: the copy already on the phone was signed with a different Apple ID (another team). Installing over it keeps
