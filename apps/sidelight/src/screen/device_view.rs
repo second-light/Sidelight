@@ -746,6 +746,7 @@ pub async fn read(
             .join(format!("{id}.txt"))
             .exists()
     };
+    let data = crate::defaults::get_data_path();
     let apps: Vec<App> = found
         .apps
         .into_iter()
@@ -756,7 +757,7 @@ pub async fn read(
             icon: app
                 .icon
                 .and_then(|png| super::package::icon_handle_from_bytes(&png)),
-            addons_removed: 0,
+            addons_removed: sidelight_utils::addons::removed_count(&data, &app.bundle_id),
             name: app.name,
             bundle_id: app.bundle_id,
             version: app.version,
