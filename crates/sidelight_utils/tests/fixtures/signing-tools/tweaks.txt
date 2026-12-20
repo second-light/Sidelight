@@ -215,7 +215,7 @@ Frameworks/CydiaSubstrate.framework/Info.plist 425 ceba0f41456a74cf
 Info.plist 1265 eafc1b62e76202e1
 PlugIns/
 PlugIns/Added.appex/
-PlugIns/Added.appex/Info.plist 246 fdbfe40a8793e09d
+PlugIns/Added.appex/Info.plist 276 47683ff5e121fcaa
 PlugIns/Ext.appex/
 PlugIns/Ext.appex/Info.plist 369 2d0252dd6eb2f2be
 UpdateTest 87336 5c76e617aeeeb24f
@@ -273,7 +273,7 @@ Frameworks/DebTweak.dylib 49248 fa8b37e6589f98b3
 Info.plist 1265 eafc1b62e76202e1
 PlugIns/
 PlugIns/DebExt.appex/
-PlugIns/DebExt.appex/Info.plist 244 5cdae8e752805949
+PlugIns/DebExt.appex/Info.plist 274 04382eb0ae50e3cb
 PlugIns/Ext.appex/
 PlugIns/Ext.appex/Info.plist 369 2d0252dd6eb2f2be
 UpdateTest 87336 7759e46adf7be4c8
@@ -332,7 +332,7 @@ Frameworks/DebTweak.dylib 49248 fa8b37e6589f98b3
 Info.plist 1265 eafc1b62e76202e1
 PlugIns/
 PlugIns/DebExt.appex/
-PlugIns/DebExt.appex/Info.plist 244 5cdae8e752805949
+PlugIns/DebExt.appex/Info.plist 274 04382eb0ae50e3cb
 PlugIns/Ext.appex/
 PlugIns/Ext.appex/Info.plist 369 2d0252dd6eb2f2be
 UpdateTest 87336 7759e46adf7be4c8

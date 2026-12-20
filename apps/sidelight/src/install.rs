@@ -167,6 +167,9 @@ pub(crate) async fn run_installation(
         _ => {
             step("progress_extracting", 50);
             let app = package.get_package_bundle().map_err(|e| e.to_string())?;
+            if options.install_mode == SignerInstallMode::Install {
+                app.validate_identifiers().map_err(|e| e.to_string())?;
+            }
             (app, options.clone())
         }
     };

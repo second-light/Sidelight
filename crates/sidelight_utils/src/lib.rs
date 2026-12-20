@@ -53,6 +53,10 @@ pub enum Error {
     /// An app folder (or a tweak's framework) without an Info.plist, or one naming no program that exists.
     #[error("Info.plist not found")]
     BundleInfoPlistMissing,
+    #[error(
+        "Invalid bundle ID for \"{0}\". The ID must start with its parent app's ID followed by a dot. Try Remove Watch App or Remove App Extensions in More options."
+    )]
+    InvalidBundleId(String),
     /// An iPhone app couldn't be moved into place on this Mac.
     #[error("Bundle failed to rename, make sure its available: {0}")]
     BundleFailedToCopy(String),
@@ -90,6 +94,33 @@ pub enum Error {
     /// An update-only install that would send more than allowed.
     #[error("{0} bytes would have to be sent")]
     NeedsFullInstall(u64),
+}
+
+/// Local checks and installd name the same problem. Some devices send only the description or only the code.
+pub fn invalid_bundle_name(raw: &str) -> Option<&str> {
+    if let Some((_, name)) = raw.split_once("Invalid bundle ID for \"") {
+        return name.split_once('"').map(|(name, _)| name);
+    }
+    if !raw.contains("AppexBundleIDNotPrefixed")
+        && !raw.contains("does not have expected identifier prefix")
+    {
+        return None;
+    }
+    let name = raw.split_once(".appex").map(|(path, _)| {
+        let start = path.rfind(['/', '\\', '"', '\'']).map_or(0, |i| i + 1);
+        &raw[start..path.len() + ".appex".len()]
+    });
+    Some(name.unwrap_or_default())
+}
+
+impl Error {
+    fn install(error: idevice::IdeviceError) -> Self {
+        match invalid_bundle_name(&error.to_string()) {
+            Some("") => Self::InvalidBundleId("an app extension".into()),
+            Some(name) => Self::InvalidBundleId(name.to_owned()),
+            None => Self::Idevice(error),
+        }
+    }
 }
 
 /// The names and numbers an app gives in its Info.plist.

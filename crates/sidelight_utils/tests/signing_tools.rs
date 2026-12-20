@@ -449,6 +449,94 @@ fn bundles() {
     check("bundles", &out);
 }
 
+#[tokio::test]
+async fn watch_widget_follows_its_direct_parent() {
+    let app = scratch().join("Spotify.app");
+    let watch = app.join("Watch/WatchApp.app");
+    let widget = watch.join("PlugIns/WatchWidgetExtension.appex");
+    let id = |v: &str| ("CFBundleIdentifier", s(v));
+    info(
+        &app,
+        &[
+            id("com.spotify.client"),
+            (
+                "RelatedIDs",
+                Value::Array(vec![
+                    s("com.spotify.client.watchkitapp.widget"),
+                    s("unrelated.com.spotify.client"),
+                ]),
+            ),
+        ],
+    );
+    info(
+        &watch,
+        &[
+            id("com.spotify.client.watchkitapp"),
+            ("WKCompanionAppBundleIdentifier", s("com.spotify.client")),
+        ],
+    );
+    let attributes =
+        Dictionary::from_iter([("WKAppBundleIdentifier", s("com.spotify.client.watchkitapp"))]);
+    let extension =
+        Dictionary::from_iter([("NSExtensionAttributes", Value::Dictionary(attributes))]);
+    info(
+        &widget,
+        &[
+            id("com.spotify.client.watchkitapp.widget"),
+            ("NSExtension", Value::Dictionary(extension)),
+        ],
+    );
+    let bundle = Bundle::new(&app).unwrap();
+    Signer::new(None, SignerOptions::default())
+        .modify_bundle(&bundle, &Some("3MP29RY95X".into()))
+        .await
+        .unwrap();
+    let renamed = |path| Bundle::new(path).unwrap().get_bundle_identifier().unwrap();
+    assert_eq!(renamed(&watch), "com.spotify.client.3MP29RY95X.watchkitapp");
+    assert_eq!(
+        renamed(&widget),
+        "com.spotify.client.3MP29RY95X.watchkitapp.widget"
+    );
+    bundle.validate_identifiers().unwrap();
+    let plist = |path: &Path| Value::from_file(path.join("Info.plist")).unwrap();
+    let root = plist(&app);
+    let related = root.as_dictionary().unwrap()["RelatedIDs"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        related,
+        &[s(&renamed(&widget)), s("unrelated.com.spotify.client")]
+    );
+    let companion = plist(&watch);
+    assert_eq!(
+        companion.as_dictionary().unwrap()["WKCompanionAppBundleIdentifier"],
+        s(&renamed(&app))
+    );
+    let mut reference = plist(&widget);
+    for key in [
+        "NSExtension",
+        "NSExtensionAttributes",
+        "WKAppBundleIdentifier",
+    ] {
+        reference = reference.as_dictionary_mut().unwrap().remove(key).unwrap();
+    }
+    assert_eq!(reference, s(&renamed(&watch)));
+
+    // A main-app prefix alone isn't enough, even when signing with a single profile.
+    info(
+        &widget,
+        &[id("com.spotify.client.3MP29RY95X.watchkitapp2.widget")],
+    );
+    let error = bundle.validate_identifiers().unwrap_err().to_string();
+    assert!(error.contains("WatchWidgetExtension.appex"), "{error}");
+    let mut signer = Signer::new(None, SignerOptions::default());
+    signer.options.embedding.single_profile = true;
+    assert_eq!(
+        signer.sign_bundle(&bundle).await.unwrap_err().to_string(),
+        error
+    );
+}
+
 #[test]
 fn bundle_changes() {
     let root = scratch();
@@ -480,28 +568,14 @@ fn bundle_changes() {
             ),
         ],
     );
-    let ext = Bundle::new(&ext_dir).unwrap();
     let mut out = String::new();
 
     // No match: the file is left exactly as it was.
     let untouched = app.join("Res.bundle/Info.plist");
     std::fs::write(&untouched, "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>org.other</string></dict></plist>").unwrap();
     let before = std::fs::read(&untouched).unwrap();
-    let res = Bundle::new(app.join("Res.bundle")).unwrap();
-    writeln!(
-        out,
-        "no match: {}",
-        result(res.set_matching_identifier("com.example.main", "new.id"))
-    )
-    .unwrap();
+    main.rewrite_identifiers("new.id.TEAM").unwrap();
     assert_eq!(before, std::fs::read(&untouched).unwrap());
-
-    writeln!(
-        out,
-        "matching: {}",
-        result(ext.set_matching_identifier("com.example.main", "new.id.TEAM"))
-    )
-    .unwrap();
     writeln!(out, "{}", plist_text(&ext_dir.join("Info.plist"))).unwrap();
     writeln!(out, "name: {}", result(main.set_name("New Name"))).unwrap();
     writeln!(out, "version: {}", result(main.set_version("2.0"))).unwrap();
@@ -1225,7 +1299,7 @@ fn tweak_deb(dir: &Path, compress: bool) -> PathBuf {
         ("./Library/Frameworks/more/DebExt.appex/", None),
         (
             "./Library/Frameworks/more/DebExt.appex/Info.plist",
-            Some(&plist_xml(&[("CFBundleIdentifier", s("deb.ext"))])),
+            Some(&plist_xml(&[("CFBundleIdentifier", s("external.deb"))])),
         ),
         (
             "./Library/Frameworks/more/notes.txt",
@@ -1484,6 +1558,44 @@ async fn certificates_for_apps_that_sign() {
 }
 
 #[tokio::test]
+async fn removing_extensions_keeps_added_bundles_and_their_children() {
+    let dir = scratch();
+    let app = test_app(&dir);
+    let added = dir.join("Added.appex");
+    info(&added, &[("CFBundleIdentifier", s("other.vendor.added"))]);
+    info(
+        &added.join("Extensions/Child.appex"),
+        &[("CFBundleIdentifier", s("other.vendor.added.deep.child"))],
+    );
+    let mut options = SignerOptions {
+        custom_identifier: Some("new.main".into()),
+        tweaks: Some(vec![added.clone()]),
+        ..Default::default()
+    };
+    options.features.remove_app_extensions = true;
+    options.features.remove_watch_app = true;
+    let bundle = Bundle::new(&app).unwrap();
+    Signer::new(None, options)
+        .modify_bundle(&bundle, &None)
+        .await
+        .unwrap();
+    bundle.validate_identifiers().unwrap();
+    assert!(!app.join("PlugIns/Ext.appex").exists());
+    let child = Bundle::new(app.join("PlugIns/Added.appex/Extensions/Child.appex")).unwrap();
+    assert_eq!(
+        child.get_bundle_identifier().as_deref(),
+        Some("new.main.added.deep.child")
+    );
+    assert_eq!(
+        Bundle::new(added)
+            .unwrap()
+            .get_bundle_identifier()
+            .as_deref(),
+        Some("other.vendor.added")
+    );
+}
+
+#[tokio::test]
 async fn tweaks() {
     let dir = scratch();
     let mut out = String::new();
@@ -1492,7 +1604,7 @@ async fn tweaks() {
     let bundle = dir.join("Extra.bundle");
     write(&bundle.join("data.txt"), "extra");
     let appex = dir.join("Added.appex");
-    info(&appex, &[("CFBundleIdentifier", s("added.ext"))]);
+    info(&appex, &[("CFBundleIdentifier", s("external.added"))]);
     let cases: Vec<(&str, Vec<PathBuf>, bool)> = vec![
         ("ElleKit only", vec![], true),
         ("dylib", vec![dylib.clone()], false),
@@ -1779,7 +1891,7 @@ async fn signing() {
         }
     }
 
-    // A profile for another app is used when none matches; one that matches is used for its own app.
+    // A wildcard profile also fits when more than one profile is supplied.
     let app = test_app(&dir.join("other profile"));
     let mut signer = Signer::new(
         Some(

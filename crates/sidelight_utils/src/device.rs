@@ -473,7 +473,9 @@ impl Device {
             let mut report = progress_callback.clone();
             async move { report(percent as i32).await }
         };
-        installation::install_package_with_callback(&*provider, app_path, None, report, ()).await?;
+        installation::install_package_with_callback(&*provider, app_path, None, report, ())
+            .await
+            .map_err(Error::install)?;
         Ok(())
     }
 

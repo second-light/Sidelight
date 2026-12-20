@@ -49,6 +49,8 @@ pub struct SignerFeatures {
     pub support_pro_motion: bool,
     pub support_liquid_glass: bool,
     pub support_ellekit: bool,
+    pub remove_watch_app: bool,
+    pub remove_app_extensions: bool,
     pub remove_url_schemes: bool,
 }
 

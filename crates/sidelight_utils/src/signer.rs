@@ -79,7 +79,20 @@ impl Signer {
         if options.mode == SignerMode::None {
             return Ok(());
         }
-        let entitled = entitled_parts(bundle)?;
+        // Strip only the original app's folders, before Add Bundle can put new extensions in PlugIns.
+        let features = &options.features;
+        for (remove, folder) in [
+            (features.remove_watch_app, "Watch"),
+            (features.remove_app_extensions, "PlugIns"),
+            (features.remove_app_extensions, "Extensions"),
+        ] {
+            if remove
+                && let Err(e) = std::fs::remove_dir_all(bundle.bundle_dir().join(folder))
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(e.into());
+            }
+        }
 
         if let Some(name) = &options.custom_name {
             bundle.set_name(name)?;
@@ -87,7 +100,6 @@ impl Signer {
         if let Some(version) = &options.custom_version {
             bundle.set_version(version)?;
         }
-        let features = &options.features;
         let keys = [
             (
                 features.support_minimum_os_version,
@@ -124,19 +136,6 @@ impl Signer {
             bundle.set_info_plist_key(key, value)?;
         }
 
-        let original_id = bundle.get_bundle_identifier();
-        if options.mode != SignerMode::Adhoc && options.custom_identifier.is_none() {
-            if let (Some(id), Some(team)) = (&original_id, team_id) {
-                self.options.custom_identifier = Some(format!("{id}.{team}"));
-            }
-        }
-        let options = &self.options;
-        if let (Some(new_id), Some(original_id)) = (&options.custom_identifier, &original_id) {
-            for part in &entitled {
-                part.set_matching_identifier(original_id, new_id)?;
-            }
-        }
-
         self.give_certificate(bundle).await?;
         if let Some(icon) = &options.custom_icon {
             replace_icon(bundle, icon)?;
@@ -149,6 +148,18 @@ impl Signer {
         for tweak in tweaks {
             Tweak::new(tweak, bundle).await?.apply().await?;
         }
+
+        let original_id = bundle
+            .get_bundle_identifier()
+            .ok_or(Error::BundleInfoPlistMissing)?;
+        if options.mode != SignerMode::Adhoc
+            && options.custom_identifier.is_none()
+            && let Some(team) = team_id
+        {
+            self.options.custom_identifier = Some(format!("{original_id}.{team}"));
+        }
+        let options = &self.options;
+        bundle.rewrite_identifiers(options.custom_identifier.as_deref().unwrap_or(&original_id))?;
 
         // Liquid Glass: iOS 26 draws it only for programs built with its own SDK.
         if options.features.support_liquid_glass {
@@ -212,7 +223,9 @@ impl Signer {
             return Ok(());
         }
         let options = &self.options;
-        let parts = entitled_parts(bundle)?.into_iter().filter(|part| {
+        let parts = entitled_parts(bundle)?;
+        crate::bundle::validate_ids(&parts).map_err(Bundle::invalid_id)?;
+        let parts = parts.into_iter().filter(|part| {
             !options.embedding.single_profile || part.bundle_dir() == bundle.bundle_dir()
         });
         let registered = try_join_all(
@@ -260,6 +273,7 @@ impl Signer {
             return Ok(());
         }
         let parts = bundle.collect_bundles_sorted()?;
+        crate::bundle::validate_ids(&parts).map_err(Bundle::invalid_id)?;
         let mut settings = SigningSettings::default();
         if let Some(cert) = &self.certificate {
             cert.load_into_signing_settings(&mut settings)?;
@@ -277,9 +291,7 @@ impl Signer {
         Ok(())
     }
 
-    /// Unless ad hoc, an app or extension takes its entitlements from its own profile (or the first, if none
-    /// is its own; with your own certificate, only with `single_profile`), fitted to its program; every other part
-    /// gets none, or the custom ones with `single_profile`.
+    /// Each app or extension uses its own profile unless the main profile was explicitly chosen for all.
     fn sign_part(&self, part: &Bundle, mut settings: SigningSettings<'_>) -> Result<(), Error> {
         if *part.bundle_type() == BundleType::Unknown {
             return Ok(());
@@ -290,31 +302,29 @@ impl Signer {
         }
 
         let mut entitlements = NO_ENTITLEMENTS.to_owned();
-        let id = part.get_bundle_identifier();
-        let own = self
-            .provisioning_files
-            .iter()
-            .find(|p| id.is_some() && p.bundle_id() == id);
-        let profile = match self.own.first() {
-            None => own.or(self.provisioning_files.first()),
-            Some((_, main)) => {
-                let mine = self
-                    .own
+        if part.bundle_type().should_have_entitlements() && !self.provisioning_files.is_empty() {
+            let id = part
+                .get_bundle_identifier()
+                .ok_or(Error::BundleInfoPlistMissing)?;
+            let profile = if self.options.embedding.single_profile {
+                self.provisioning_files.first()
+            } else if !self.own.is_empty() {
+                self.own.iter().find(|(own, _)| own == &id).map(|(_, p)| p)
+            } else {
+                self.provisioning_files
                     .iter()
-                    .find(|(own_id, _)| id.as_ref() == Some(own_id));
-                let main = self.options.embedding.single_profile.then_some(main);
-                mine.map(|(_, p)| p).or(main)
-            }
-        };
-        let profile = profile.filter(|_| part.bundle_type().should_have_entitlements());
-        if let Some(profile) = profile {
-            let mut profile = profile.clone();
-            if let (Some(program), Some(id)) = (part.get_executable(), &id) {
+                    .find(|p| p.bundle_id().as_ref() == Some(&id))
+                    .or_else(|| self.provisioning_files.iter().find(|p| p.fits(&id)))
+            };
+            let mut profile = profile
+                .ok_or_else(|| Error::Other(format!("No provisioning profile matches {id}")))?
+                .clone();
+            if let Some(program) = part.get_executable() {
                 profile
-                    .merge_entitlements(part.bundle_dir().join(program), id)
+                    .merge_entitlements(part.bundle_dir().join(program), &id)
                     .ok();
                 if let Some((_, groups)) =
-                    self.keep_keychain.as_ref().filter(|(kept, _)| kept == id)
+                    self.keep_keychain.as_ref().filter(|(kept, _)| kept == &id)
                 {
                     profile.keep_keychain_groups(groups);
                 }
@@ -407,8 +417,18 @@ async fn register_part<S: DeveloperServices>(
 
     // An Apple TV app's extensions are Apple TV parts too: the app says which.
     let profile = apple.profile(team, &app_id_id, app.platform()).await?;
-    tokio::fs::write(part.bundle_dir().join("embedded.mobileprovision"), &profile).await?;
-    Ok(MobileProvision::load_with_bytes(profile)?)
+    let profile = MobileProvision::load_with_bytes(profile)?;
+    if !profile.fits(&id) {
+        return Err(Error::Other(format!(
+            "Apple returned a provisioning profile for a different bundle than {id}"
+        )));
+    }
+    tokio::fs::write(
+        part.bundle_dir().join("embedded.mobileprovision"),
+        &profile.data,
+    )
+    .await?;
+    Ok(profile)
 }
 
 /// The new icon, cropped to fill a square, at the iPhone's and iPad's home-screen sizes, named in the
@@ -547,6 +567,8 @@ mod tests {
     struct Apple {
         log: RefCell<Vec<String>>,
         profile: Vec<u8>,
+        /// Issue separate exact profiles rather than the wildcard fixture.
+        exact_profiles: bool,
         /// The app ID is never found.
         no_app_id: bool,
         /// A group's ID is its name, as the app's own default group then matches.
@@ -561,6 +583,7 @@ mod tests {
             Self {
                 log: RefCell::new(Vec::new()),
                 profile: std::fs::read(fixture("profile.mobileprovision")).unwrap(),
+                exact_profiles: false,
                 no_app_id: false,
                 group_ids_are_names: false,
                 fail_at: None,
@@ -638,6 +661,15 @@ mod tests {
                 ""
             };
             self.call(format!("profile {team} {app_id_id}{tv}"))?;
+            if self.exact_profiles {
+                let id = app_id_id.strip_prefix("AID-").unwrap();
+                let entitlements =
+                    Dictionary::from_iter([("application-identifier", format!("{team}.{id}"))]);
+                return Ok(sidelight_core::test_profile(&[(
+                    "Entitlements",
+                    Value::Dictionary(entitlements),
+                )]));
+            }
             Ok(self.profile.clone())
         }
     }
@@ -760,6 +792,101 @@ mod tests {
         .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         out
+    }
+
+    #[tokio::test]
+    async fn only_retained_ids_are_registered_and_signed() {
+        for (watch, extensions, single) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, false),
+            (false, false, true),
+        ] {
+            let stage = crate::Stage::new("nested").unwrap();
+            let bundle = app(stage.path(), &[], true);
+            let root = bundle.bundle_dir();
+            let original = bundle.get_bundle_identifier().unwrap();
+            let mut expected = vec![""];
+            for (path, suffix, removed) in [
+                ("Watch/Watch.app", ".watch", watch),
+                (
+                    "Watch/Watch.app/PlugIns/Widget.appex",
+                    ".watch.widget",
+                    watch,
+                ),
+                ("Extensions/Share.appex", ".share", extensions),
+                ("AppClips/Clip.app", ".clip", false),
+            ] {
+                let folder = root.join(path);
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::copy(fixture("Tweak.dylib"), folder.join("Program")).unwrap();
+                let info = Dictionary::from_iter([
+                    ("CFBundleIdentifier", format!("{original}{suffix}")),
+                    ("CFBundleExecutable", "Program".to_owned()),
+                ]);
+                Value::Dictionary(info)
+                    .to_file_xml(folder.join("Info.plist"))
+                    .unwrap();
+                if !removed && !single {
+                    expected.push(suffix);
+                }
+            }
+            if !extensions && !single {
+                expected.push(".ext");
+            }
+            let mut options = SignerOptions::default();
+            options.features.remove_watch_app = watch;
+            options.features.remove_app_extensions = extensions;
+            options.embedding.single_profile = single;
+            let mut signer = Signer::new(None, options);
+            let apple = Apple {
+                exact_profiles: true,
+                ..Apple::new()
+            };
+            let team = "TEAM123456".to_owned();
+            signer
+                .modify_bundle(&bundle, &Some(team.clone()))
+                .await
+                .unwrap();
+            assert_eq!(root.join("Watch").exists(), !watch);
+            assert_eq!(root.join("Extensions").exists(), !extensions);
+            assert_eq!(root.join("PlugIns").exists(), !extensions);
+            signer
+                .register_with(&bundle, &apple, &team, false)
+                .await
+                .unwrap();
+            let main = format!("{original}.{team}");
+            {
+                let log = apple.log.borrow();
+                let prefix = format!("profile {team} AID-");
+                let requests: Vec<_> = log
+                    .iter()
+                    .filter_map(|line| line.strip_prefix(&prefix))
+                    .collect();
+                assert_eq!(requests.len(), expected.len());
+                for suffix in expected {
+                    assert!(requests.contains(&format!("{main}{suffix}").as_str()));
+                }
+            }
+            signer.sign_bundle(&bundle).await.unwrap();
+            for part in entitled_parts(&bundle).unwrap() {
+                let profile = MobileProvision::load_with_path(
+                    part.bundle_dir().join("embedded.mobileprovision"),
+                )
+                .unwrap();
+                let id = part.get_bundle_identifier().unwrap();
+                assert_eq!(
+                    profile.bundle_id().as_ref(),
+                    Some(if single { &main } else { &id })
+                );
+                assert!(
+                    part.bundle_dir()
+                        .join("_CodeSignature/CodeResources")
+                        .is_file()
+                );
+            }
+        }
     }
 
     /// An Apple TV app's profiles are asked for as Apple TV ones, its extension's too; an iPhone app's aren't.

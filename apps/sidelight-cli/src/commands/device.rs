@@ -91,11 +91,13 @@ pub async fn execute(args: DeviceArgs) -> Result<()> {
 /// The app at `path`: a folder as it is, or an .ipa unpacked into a work folder that lasts as long as its `Package`.
 fn unpacked(path: PathBuf) -> Result<(Option<Package>, PathBuf)> {
     if path.is_dir() {
+        sidelight_utils::Bundle::new(&path)?.validate_identifiers()?;
         return Ok((None, path));
     }
     let package = Package::new(path)?;
-    let app = package.get_package_bundle()?.bundle_dir().clone();
-    Ok((Some(package), app))
+    let app = package.get_package_bundle()?;
+    app.validate_identifiers()?;
+    Ok((Some(package), app.bundle_dir().clone()))
 }
 
 /// The device `number` names, else one picked from those in reach.

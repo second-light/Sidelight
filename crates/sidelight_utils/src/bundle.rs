@@ -7,6 +7,7 @@ use goblin::mach::{
 };
 use plist::Value;
 use std::{
+    collections::HashMap,
     fs,
     io::Read,
     path::{Path, PathBuf},
@@ -77,7 +78,8 @@ impl Bundle {
     /// This bundle and every part inside it, deepest first, so each part is signed before what holds it.
     /// Parts at the same depth keep the reverse of the order they were found in.
     pub fn collect_bundles_sorted(&self) -> Result<Vec<Bundle>, Error> {
-        let mut all = parts_inside(&self.bundle_dir)?;
+        let mut all = Vec::new();
+        parts_inside(&self.bundle_dir, &mut all)?;
         all.push(self.clone());
         all.sort_by_key(|b| b.bundle_dir.components().count());
         all.reverse();
@@ -104,37 +106,38 @@ impl Bundle {
         self.set_info_plist_key("CFBundleVersion", new_version)
     }
 
-    /// Swaps the old ID for the new wherever it appears in the bundle's own ID and the IDs that tie a watch app
-    /// or extension to its phone app. The file is written only when something changed.
-    pub fn set_matching_identifier(
-        &self,
-        old_identifier: &str,
-        new_identifier: &str,
-    ) -> Result<(), Error> {
-        let mut info = Value::from_file(&self.info_plist_path)?;
-        let Some(keys) = info.as_dictionary_mut() else {
-            return Ok(());
-        };
-        let swap = |value: Option<&mut Value>| match value {
-            Some(Value::String(id)) => {
-                let swapped = id.replace(old_identifier, new_identifier);
-                std::mem::replace(id, swapped) != *id
+    /// Work out every ID before changing any plist: a reference can point up, down or across the tree.
+    pub fn rewrite_identifiers(&self, new_id: &str) -> Result<(), Error> {
+        let parts = self.collect_bundles_sorted()?;
+        let changes = identifiers(&parts, Some(new_id)).map_err(Bundle::invalid_id)?;
+        if !changes.is_empty() {
+            for part in parts
+                .iter()
+                .filter(|p| p.bundle_type.should_have_entitlements())
+            {
+                let mut info = Value::from_file(&part.info_plist_path)?;
+                if replace_ids(&mut info, &changes) {
+                    info.to_file_xml(&part.info_plist_path)?;
+                }
             }
-            _ => false,
-        };
-        let mut changed = swap(keys.get_mut("CFBundleIdentifier"));
-        changed |= swap(keys.get_mut("WKCompanionAppBundleIdentifier"));
-        let watch_app = keys
-            .get_mut("NSExtension")
-            .and_then(Value::as_dictionary_mut)
-            .and_then(|extension| extension.get_mut("NSExtensionAttributes"))
-            .and_then(Value::as_dictionary_mut)
-            .and_then(|attributes| attributes.get_mut("WKAppBundleIdentifier"));
-        changed |= swap(watch_app);
-        if changed {
-            info.to_file_xml(&self.info_plist_path)?;
         }
         Ok(())
+    }
+
+    /// Check an already signed app without modifying it.
+    pub fn validate_identifiers(&self) -> Result<(), Box<Error>> {
+        validate_ids(&self.collect_bundles_sorted()?).map_err(Bundle::invalid_id)?;
+        Ok(())
+    }
+
+    pub(crate) fn invalid_id(&self) -> Error {
+        Error::InvalidBundleId(
+            self.bundle_dir
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
 }
 
@@ -145,14 +148,110 @@ impl PlistInfoTrait for Bundle {
     }
 }
 
-/// Every part inside `folder`, in the order the folder lists them. Nothing inside an app is looked at here (an
-/// app inside an app is found but not opened); a subfolder that can't be read is skipped.
-fn parts_inside(folder: &Path) -> Result<Vec<Bundle>, Error> {
-    let mut found = Vec::new();
+fn suffix<'a>(parent: &str, child: &'a str) -> Option<&'a str> {
+    child
+        .strip_prefix(parent)?
+        .strip_prefix('.')
+        .filter(|s| !s.is_empty())
+}
+
+fn child_id(old_parent: &str, new_parent: &str, child: &str) -> String {
+    let tail = suffix(old_parent, child).unwrap_or_else(|| {
+        log::warn!(
+            "Bundle ID {child} doesn't start with '{old_parent}.'; keeping its last component"
+        );
+        child.rsplit('.').next().unwrap()
+    });
+    format!("{new_parent}.{tail}")
+}
+
+/// The signing order reversed puts parents first. Keep original IDs by path, not by guessing a
+/// parent from an ID prefix: injected extensions often have unrelated IDs.
+fn identifiers<'a>(
+    parts: &'a [Bundle],
+    new_root: Option<&str>,
+) -> Result<HashMap<String, String>, &'a Bundle> {
+    let mut originals = HashMap::<&Path, String>::new();
+    let mut changes = HashMap::<String, String>::new();
+    for part in parts
+        .iter()
+        .rev()
+        .filter(|p| p.bundle_type.should_have_entitlements())
+    {
+        let old = part
+            .get_bundle_identifier()
+            .filter(|s| !s.is_empty())
+            .ok_or(part)?;
+        let parent = part
+            .bundle_dir
+            .ancestors()
+            .skip(1)
+            .find_map(|p| originals.get(p));
+        match (new_root, parent) {
+            (Some(new), None) if old != new => {
+                changes.insert(old.clone(), new.to_owned());
+            }
+            (Some(_), Some(id)) if changes.contains_key(id) || suffix(id, &old).is_none() => {
+                let new = child_id(id, changes.get(id).unwrap_or(id), &old);
+                if old == *id || new.ends_with('.') {
+                    return Err(part);
+                }
+                changes.insert(old.clone(), new);
+            }
+            (None, Some(id)) if suffix(id, &old).is_none() => return Err(part),
+            _ => {}
+        }
+        originals.insert(&part.bundle_dir, old);
+    }
+    Ok(changes)
+}
+
+/// Return the offending bundle, if any, before registering or signing even the first part.
+pub(crate) fn validate_ids(parts: &[Bundle]) -> Result<(), &Bundle> {
+    identifiers(parts, None).map(|_| ())
+}
+
+/// Only whole ID values are references. Don't replace substrings in URLs or unrelated identifiers.
+fn replace_ids(value: &mut Value, changes: &HashMap<String, String>) -> bool {
+    let mut changed = false;
+    match value {
+        Value::String(id) => {
+            if let Some(new) = changes.get(id) {
+                id.clone_from(new);
+                changed = true;
+            }
+        }
+        Value::Dictionary(keys) => {
+            for (key, value) in keys.iter_mut() {
+                if !matches!(
+                    key.as_str(),
+                    "CFBundleExecutable" | "CFBundleDisplayName" | "CFBundleName"
+                ) {
+                    changed |= replace_ids(value, changes);
+                }
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                changed |= replace_ids(value, changes);
+            }
+        }
+        _ => {}
+    }
+    changed
+}
+
+/// Include the contents of nested apps too. Never follow a link back into the tree.
+fn parts_inside(folder: &Path, found: &mut Vec<Bundle>) -> Result<(), Error> {
     for entry in fs::read_dir(folder)? {
-        let path = entry?.path();
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
         if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-            if is_library(&path, name) {
+            if kind.is_file() && is_library(&path, name) {
                 found.push(Bundle {
                     bundle_dir: path,
                     bundle_type: BundleType::Dylib,
@@ -160,34 +259,52 @@ fn parts_inside(folder: &Path) -> Result<Vec<Bundle>, Error> {
                 });
                 continue;
             }
-            if name.contains('.') {
-                if let Ok(bundle) = Bundle::new(&path) {
-                    let inside = match bundle.bundle_type {
-                        BundleType::App => None,
-                        _ => parts_inside(&bundle.bundle_dir).ok(),
-                    };
-                    found.push(bundle);
-                    found.extend(inside.into_iter().flatten());
-                    continue;
+            if kind.is_dir() && name.contains('.') {
+                match Bundle::new(&path) {
+                    Ok(bundle) => found.push(bundle),
+                    Err(_) if name.ends_with(".appex") || name.ends_with(".app") => {
+                        return Err(Error::InvalidBundleId(name.to_owned()));
+                    }
+                    Err(_) => {}
                 }
             }
         }
-        if path.is_dir() {
-            found.extend(parts_inside(&path).into_iter().flatten());
+        if kind.is_dir() {
+            parts_inside(&path, found)?;
         }
     }
-    Ok(found)
+    Ok(())
 }
 
 /// A real file (not a link) named as a library, starting with a Mach-O or universal program's magic number in
 /// either byte order.
 fn is_library(path: &Path, name: &str) -> bool {
-    if !(name.ends_with(".dylib") || name.ends_with(".so")) || path.is_symlink() || !path.is_file()
-    {
+    if !(name.ends_with(".dylib") || name.ends_with(".so")) {
         return false;
     }
     let mut magic = [0; 4];
     let read = fs::File::open(path).and_then(|mut file| file.read_exact(&mut magic));
     let known = |m: u32| matches!(m, MH_MAGIC | MH_MAGIC_64 | FAT_MAGIC);
     read.is_ok() && (known(u32::from_be_bytes(magic)) || known(u32::from_le_bytes(magic)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::child_id;
+
+    #[test]
+    fn child_ids_follow_their_parent() {
+        assert_eq!(child_id("a.b", "new", "a.b.share"), "new.share");
+        assert_eq!(child_id("a.b", "a.b", "a.b.share"), "a.b.share");
+        assert_eq!(
+            child_id("a.b", "new", "a.bad.external.widget"),
+            "new.widget"
+        );
+        assert_eq!(child_id("a.b", "new", "a.b.clip.small"), "new.clip.small");
+        let watch = child_id("a.b", "a.b.TEAM", "a.b.watch");
+        assert_eq!(
+            child_id("a.b.watch", &watch, "a.b.watch.widget"),
+            "a.b.TEAM.watch.widget"
+        );
+    }
 }

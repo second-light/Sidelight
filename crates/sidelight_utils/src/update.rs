@@ -219,6 +219,7 @@ pub(crate) async fn install<F: Progress<S>, S: Future<Output = ()> + Send>(
         {
             Ok(()) => sent = true,
             Err(e @ Error::NeedsFullInstall(_)) => return Err(e), // the whole app is bigger still
+            Err(e @ Error::InvalidBundleId(_)) => return Err(e),
             // Apple's block refuses the whole app too: one refusal is enough
             Err(e) if crate::signing_blocked(&e.to_string()) => return Err(e),
             Err(e) => log::warn!("Update not possible ({e}); installing the whole app"),
@@ -429,7 +430,8 @@ async fn run_install<F: Progress<S>, S: Future<Output = ()> + Send>(
         },
         (),
     )
-    .await?;
+    .await
+    .map_err(Error::install)?;
     Ok(())
 }
 
