@@ -433,14 +433,15 @@ async fn sign_with_apple_id(
     let app = package.get_package_bundle().map_err(|e| e.to_string())?;
 
     step(t!("progress_signing").to_string(), 70);
+    if let Some(device) = device {
+        waking.ready().await?;
+        signer.follow_installed(&app, device, team).await;
+    }
     signer
         .modify_bundle(&app, &Some(team.clone()))
         .await
         .map_err(|e| e.to_string())?;
     // Installed before from another Apple ID: its keychain group is kept, if the person agrees (asks the device).
-    if device.is_some() {
-        waking.ready().await?;
-    }
     if let Some(device) = device
         && let Some(other) = signer.keep_installed_keychain(&app, device, team).await
     {
