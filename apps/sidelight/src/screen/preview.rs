@@ -606,14 +606,19 @@ impl Sidelight {
     }
 }
 
-/// `SIDELIGHT_PREVIEW_ADDONS`: the preview app's made-up add-ons: `few` (3), `many` (7), `long` (3, with long
-/// names), `one`; none when not set.
+/// `SIDELIGHT_PREVIEW_ADDONS`: the preview app's made-up add-ons: `few` (3 and a Watch app), `many` (7 and a Watch app), `long` (3, with long
+/// names), `same` (3 with one name), `one`; none when not set.
 fn made_up_addons() -> Vec<sidelight_utils::addons::Addon> {
     let list: &[(&str, &str, &str)] = match std::env::var("SIDELIGHT_PREVIEW_ADDONS").as_deref() {
         Ok("few") => &[
             ("Widgets", "Widgets", "com.apple.widgetkit-extension"),
             ("Share", "Save to Arcade", "com.apple.share-services"),
             ("Keys", "Pixel Keys", "com.apple.keyboard-service"),
+            (
+                "Watch/Pixel Arcade.app",
+                "Pixel Arcade",
+                sidelight_utils::addons::WATCH,
+            ),
         ],
         Ok("many") => &[
             ("Widgets", "Widgets", "com.apple.widgetkit-extension"),
@@ -631,6 +636,11 @@ fn made_up_addons() -> Vec<sidelight_utils::addons::Addon> {
                 "com.apple.message-payload-provider",
             ),
             ("Helper", "Arcade Helper", "com.apple.example"),
+            (
+                "Watch/Pixel Arcade.app",
+                "Pixel Arcade",
+                sidelight_utils::addons::WATCH,
+            ),
         ],
         Ok("long") => &[
             (
@@ -645,12 +655,20 @@ fn made_up_addons() -> Vec<sidelight_utils::addons::Addon> {
             ),
             ("C", "Pixel Keys", "com.apple.keyboard-service"),
         ],
+        Ok("same") => &[
+            ("Widgets", "Pixel Arcade", "com.apple.widgetkit-extension"),
+            ("Share", "Pixel Arcade", "com.apple.share-services"),
+            ("Intents", "Pixel Arcade", "com.apple.example"),
+        ],
         Ok("one") => &[("Widgets", "Widgets", "com.apple.widgetkit-extension")],
         _ => &[],
     };
     list.iter()
         .map(|(folder, name, point)| sidelight_utils::addons::Addon {
-            folder: format!("{folder}.appex"),
+            folder: match folder.starts_with("Watch/") {
+                true => (*folder).into(),
+                false => format!("{folder}.appex"),
+            },
             name: (*name).into(),
             point: (*point).into(),
         })

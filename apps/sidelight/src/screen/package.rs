@@ -10,7 +10,7 @@ use iced::widget::{Column, button, column, container, hover, image, row, stack, 
 use iced::{Border, Color, Element, Radians, Rotation, Shadow, Task, Vector, padding};
 use rust_i18n::t;
 use sidelight_store::RefreshDevice;
-use sidelight_utils::addons::Addon;
+use sidelight_utils::addons::{Addon, WATCH};
 use sidelight_utils::own_certificate::Refusal;
 use sidelight_utils::{Package, PlistInfoTrait, SignerInstallMode, SignerMode, SignerOptions};
 
@@ -874,6 +874,18 @@ impl PackageScreen {
             Some(all_symbol),
             free.then_some(Message::AllAddons),
         );
+        // Add-ons often carry the app's own name: when two read the same, the folder's name tells them apart.
+        let shown = |a: &Addon| match addons.iter().filter(|b| b.name == a.name).count() > 1 {
+            true => {
+                let file = a.folder.rsplit('/').next().unwrap_or(&a.folder);
+                format!(
+                    "{} ({})",
+                    a.name,
+                    file.rsplit_once('.').map_or(file, |f| f.0)
+                )
+            }
+            false => a.name.clone(),
+        };
         let mut rows = Column::new();
         for (i, addon) in addons.iter().enumerate() {
             if i > 0 {
@@ -884,7 +896,7 @@ impl PackageScreen {
                 addon_kind(&addon.point).map(|kind| words(kind, appearance::TEXT_HELP, look.dim));
             let row = row![
                 tick(look, kept(addon)),
-                lined(words(addon.name.clone(), appearance::TEXT, ink)),
+                lined(words(shown(addon), appearance::TEXT, ink)),
                 kind
             ]
             .spacing(9)
@@ -1254,6 +1266,7 @@ fn addon_kind(point: &str) -> Option<std::borrow::Cow<'static, str>> {
         "com.apple.intents-service" | "com.apple.intents-ui-service" => t!("addon_siri"),
         "com.apple.message-payload-provider" => t!("addon_messages"),
         "com.apple.fileprovider-nonui" | "com.apple.fileprovider-actionsui" => t!("addon_files"),
+        WATCH => t!("addon_watch"),
         _ => return None,
     })
 }
