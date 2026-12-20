@@ -862,7 +862,8 @@ impl PackageScreen {
         // "Keep exactly as it came" changes nothing in the app, so the list is shown but can't be changed.
         let free = self.options.mode != SignerMode::None;
         let removed = &self.options.removed_addons;
-        let kept = |a: &Addon| !removed.contains(&a.folder);
+        // With nothing changed in the app, every add-on stays, whatever was chosen before.
+        let kept = |a: &Addon| !free || !removed.contains(&a.folder);
         let (all_label, all_symbol) = match addons.iter().any(kept) {
             true => (t!("options_addons_remove_all"), Symbol::Minus),
             false => (t!("options_addons_keep_all"), Symbol::Plus),

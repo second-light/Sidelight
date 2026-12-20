@@ -244,7 +244,9 @@ impl Sidelight {
                 else {
                     return Task::none();
                 };
-                app.addons = made_up_addons();
+                if std::env::var_os("SIDELIGHT_PREVIEW_ADDONS").is_some() {
+                    app.addons = made_up_addons();
+                }
                 let install = |m: package::Message| Task::done(Message::Install(m));
                 let refresh = std::env::var_os("SIDELIGHT_PREVIEW_REFRESH_OFF").is_none();
                 let mut open = Task::done(Message::Main(general::Message::Opened(app))).chain(

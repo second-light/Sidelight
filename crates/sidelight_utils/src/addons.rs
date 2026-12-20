@@ -189,6 +189,7 @@ mod tests {
         assert_eq!(remove(&app, &["B.appex".into()]).unwrap(), 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_is_never_followed() {
         let dir = crate::Stage::new("addons").unwrap();
