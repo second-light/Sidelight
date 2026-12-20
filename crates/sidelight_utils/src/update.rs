@@ -108,6 +108,7 @@ async fn scan<F: FnMut(i32) -> S, S: Future<Output = ()>>(
     Ok((files, folders))
 }
 
+/// Each folder above `name`, outermost first.
 fn parents(name: &str) -> impl Iterator<Item = &str> {
     name.match_indices('/').map(|(i, _)| &name[..i])
 }

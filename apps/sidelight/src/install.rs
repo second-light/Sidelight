@@ -503,14 +503,15 @@ async fn sign_showing(
     app: &Bundle,
     steps: &Sender<(String, i32)>,
 ) -> Result<(), String> {
-    use std::sync::atomic::Ordering::Relaxed;
-    let read = || sidelight_core::DIGESTED_BYTES.load(Relaxed);
+    use std::sync::{Arc, atomic::AtomicU64, atomic::Ordering::Relaxed};
     // Every file is read twice, once for each of the two lists of files a signature seals.
     let total = (2 * sidelight_utils::folder_bytes(app.bundle_dir())).max(1);
-    let start = read();
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let (ending, steps, words) = (
+    // Only this signing's reads: it runs on this thread, never pausing, while an Auto Refresh may sign on another.
+    let read = Arc::new(AtomicU64::new(0));
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (ending, counted, steps, words) = (
         done.clone(),
+        read.clone(),
         steps.clone(),
         t!("progress_signing").to_string(),
     );
@@ -518,7 +519,7 @@ async fn sign_showing(
     let bar = std::thread::spawn(move || {
         let mut shown = 0;
         while !ending.load(Relaxed) {
-            let now = 50 + (19 * (read() - start) / total).min(19) as i32;
+            let now = 50 + (19 * counted.load(Relaxed) / total).min(19) as i32;
             if now != shown {
                 shown = now;
                 let _ = steps.send((words.clone(), now));
@@ -526,7 +527,9 @@ async fn sign_showing(
             std::thread::sleep(std::time::Duration::from_millis(400));
         }
     });
+    sidelight_core::count_digested_bytes(Some(read));
     let signed = signer.sign_bundle(app).await;
+    sidelight_core::count_digested_bytes(None);
     done.store(true, Relaxed);
     let _ = bar.join();
     signed.map_err(|e| e.to_string())

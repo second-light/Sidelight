@@ -50,8 +50,24 @@ pub enum Message {
     RemoveOld,
     /// Read the device again.
     Reload,
-    Read(Result<Read, String>),
-    Removed(Result<(), String>),
+    /// What a device holds, or why it couldn't be read, by its UDID.
+    Read(String, Result<Read, String>),
+    /// Remove All finished on a device, by its UDID.
+    Removed(String, Result<(), String>),
+    /// A Refresh ended (done, failed or not started) for a device and an app, by UDID and kept copy's folder.
+    Refreshed(String, String),
+}
+
+impl Message {
+    /// The device a reply is for: one for another is left out (the device menu moved on while it was read).
+    pub fn device(&self) -> Option<&str> {
+        match self {
+            Message::Read(udid, _) | Message::Removed(udid, _) | Message::Refreshed(udid, _) => {
+                Some(udid)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Everything the page shows, read from the device.
@@ -157,13 +173,14 @@ impl DeviceScreen {
             }
             Message::RemoveOld => (self.removing, self.problem) = (true, None),
             Message::Reload => self.problem = None,
-            Message::Read(Ok(read)) => {
+            Message::Read(_, Ok(read)) => {
                 self.about = Some(read.about);
                 self.apps = Some(read.apps);
                 self.profiles = Some(read.profiles);
             }
-            Message::Read(Err(problem)) => self.problem = Some(problem),
-            Message::Removed(done) => {
+            Message::Read(_, Err(problem)) => self.problem = Some(problem),
+            Message::Refreshed(_, folder) => self.refreshing.retain(|f| *f != folder),
+            Message::Removed(_, done) => {
                 self.removing = false;
                 self.problem = done.err();
             }
@@ -325,9 +342,7 @@ impl DeviceScreen {
         let Some(apps) = &self.apps else {
             return reading(look, &self.problem);
         };
-        let mut sorted = Vec::from_iter(apps);
-        // Run out first, then the soonest to run out.
-        sorted.sort_by_key(|a| a.ends.unwrap_or(SystemTime::UNIX_EPOCH + Duration::MAX / 2));
+        let sorted = by_end(apps);
         // Auto Refresh apps first, what people come here for; the rest under them.
         let (kept, other): (Vec<_>, Vec<_>) = sorted.into_iter().partition(|a| a.kept.is_some());
         let group = |title: String, apps: Vec<&'a App>| {
@@ -383,6 +398,13 @@ impl DeviceScreen {
         }
         page.into()
     }
+}
+
+/// Run out first, then the soonest to run out; any with no profile last (no made-up far date: Windows can't hold one).
+fn by_end(apps: &[App]) -> Vec<&App> {
+    let mut sorted = Vec::from_iter(apps);
+    sorted.sort_by_key(|a| (a.ends.is_none(), a.ends));
+    sorted
 }
 
 /// The scroll handle's strength at rest: as Settings', but hidden in test builds' pictures
@@ -719,12 +741,16 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
             developer_mode: Some(true),
         },
     };
+    let udid = device.udid.clone();
     let mut page = DeviceScreen::new(device);
-    page.update(Message::Read(Ok(Read {
-        about,
-        apps,
-        profiles,
-    })));
+    page.update(Message::Read(
+        udid,
+        Ok(Read {
+            about,
+            apps,
+            profiles,
+        }),
+    ));
     page.tab = tab;
     // `SIDELIGHT_PREVIEW_MENU`: the first Auto Refresh app's "…" menu open.
     if std::env::var_os("SIDELIGHT_PREVIEW_MENU").is_some() {
@@ -783,4 +809,45 @@ pub async fn read(device: &Device, kept: HashMap<String, String>) -> Result<Read
         apps,
         profiles,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(name: &str, ends: Option<SystemTime>) -> App {
+        App {
+            name: name.into(),
+            bundle_id: name.into(),
+            version: "1".into(),
+            kept: None,
+            ends,
+            icon: None,
+            addons_removed: 0,
+        }
+    }
+
+    #[test]
+    fn apps_run_out_first_and_those_without_a_profile_last() {
+        let now = SystemTime::now();
+        let apps = [
+            app("none", None),
+            app("later", Some(now + Duration::from_secs(9 * DAY))),
+            app("ran out", Some(now - Duration::from_secs(DAY))),
+            app("soon", Some(now + Duration::from_secs(DAY))),
+        ];
+        let names: Vec<_> = by_end(&apps).iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["ran out", "soon", "later", "none"]);
+    }
+
+    #[test]
+    fn a_refresh_ending_frees_its_menu() {
+        let mut page = DeviceScreen::new(Device::apple_tv("TV".into(), "UDID".into(), None));
+        page.update(Message::Refresh("kept/app".into()));
+        assert_eq!(page.refreshing, ["kept/app"]);
+        let ended = Message::Refreshed("UDID".into(), "kept/app".into());
+        assert_eq!(ended.device(), Some("UDID"));
+        page.update(ended);
+        assert!(page.refreshing.is_empty());
+    }
 }

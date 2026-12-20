@@ -1158,13 +1158,14 @@ impl Sidelight {
             Some((kept.bundle_id.clone()?, folder))
         });
         let kept = kept.collect();
+        let udid = device.udid.clone();
         task(
             Threads::One,
             move || async move {
                 let device = crate::install::reach_apple_tv(&device).await?;
                 device_view::read(&device, kept).await
             },
-            |read| Message::DeviceView(device_view::Message::Read(read)),
+            move |read| Message::DeviceView(device_view::Message::Read(udid.clone(), read)),
         )
     }
 
@@ -1173,27 +1174,39 @@ impl Sidelight {
         let Screen::Device(page) = &mut self.screen else {
             return Task::none();
         };
+        if message
+            .device()
+            .is_some_and(|udid| udid != page.device.udid)
+        {
+            return Task::none();
+        }
         let (device, old) = (page.device.clone(), page.old_profiles());
         page.update(message.clone());
         match message {
-            device_view::Message::Reload | device_view::Message::Removed(Ok(())) => {
-                self.read_device(device)
-            }
+            // After Remove All, failed part way too, and a Refresh: what the device holds now.
+            device_view::Message::Reload
+            | device_view::Message::Removed(..)
+            | device_view::Message::Refreshed(..) => self.read_device(device),
             device_view::Message::Refresh(folder) => self.refresh_now(device.udid, folder),
             device_view::Message::Stop(folder) => self.forget(&device.udid, &folder),
-            device_view::Message::RemoveOld => task(
-                Threads::One,
-                move || async move {
-                    let device = crate::install::reach_apple_tv(&device).await?;
-                    let removing = device.remove_profiles(&old);
-                    match tokio::time::timeout(device_view::WAIT, removing).await {
-                        Ok(Ok(_)) => Ok(()),
-                        Ok(Err(e)) => Err(plain_error::notice_error(&e.to_string())),
-                        Err(_) => Err(t!("device_view_no_answer").to_string()),
-                    }
-                },
-                |done| Message::DeviceView(device_view::Message::Removed(done)),
-            ),
+            device_view::Message::RemoveOld => {
+                let udid = device.udid.clone();
+                task(
+                    Threads::One,
+                    move || async move {
+                        let device = crate::install::reach_apple_tv(&device).await?;
+                        let removing = device.remove_profiles(&old);
+                        match tokio::time::timeout(device_view::WAIT, removing).await {
+                            Ok(Ok(())) => Ok(()),
+                            Ok(Err(e)) => Err(plain_error::notice_error(&e.to_string())),
+                            Err(_) => Err(t!("device_view_no_answer").to_string()),
+                        }
+                    },
+                    move |done| {
+                        Message::DeviceView(device_view::Message::Removed(udid.clone(), done))
+                    },
+                )
+            }
             _ => Task::none(),
         }
     }
@@ -1894,13 +1907,19 @@ impl Sidelight {
                     .selected_device
                     .clone()
                     .filter(|d| d.udid == page.device.udid);
-                match (page.away, back) {
-                    (true, Some(device)) => {
-                        page.away = false;
+                // Back, or reached another way (on Wi-Fi once its cable is out): reached as it is now from here on.
+                match back {
+                    Some(device) => {
+                        let away = std::mem::take(&mut page.away);
+                        page.device = device.clone();
+                        if !away {
+                            return Task::none();
+                        }
+                        page.problem = None;
                         self.read_device(device)
                     }
-                    (_, back) => {
-                        page.away = back.is_none();
+                    None => {
+                        page.away = true;
                         Task::none()
                     }
                 }

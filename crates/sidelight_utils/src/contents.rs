@@ -172,13 +172,13 @@ impl Device {
         })
     }
 
-    /// Takes the profiles `uuids` off the device, giving how many went.
-    pub async fn remove_profiles(&self, uuids: &[String]) -> Result<usize, Error> {
+    /// Takes the profiles `uuids` off the device, stopping at the first it refuses.
+    pub async fn remove_profiles(&self, uuids: &[String]) -> Result<(), Error> {
         let mut profiles = self.link(INSTALLATION_LABEL)?.misagent().await?;
         for uuid in uuids {
             profiles.remove(uuid).await?;
         }
-        Ok(uuids.len())
+        Ok(())
     }
 
     fn system_name(&self) -> &'static str {
