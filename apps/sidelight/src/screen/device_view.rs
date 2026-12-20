@@ -1,12 +1,11 @@
 //! Apps and Profiles, opened from Settings' This device: the device's details, its sideloaded apps and the
 //! provisioning profiles on it, with when each runs out.
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use iced::Alignment::{Center, End};
 use iced::Length::{Fill, Shrink};
-use iced::widget::{Column, Row, button, column, container, row, text};
+use iced::widget::{Column, button, column, container, row, text};
 use iced::{Color, Element};
 use rust_i18n::t;
 use sidelight_utils::{Device, contents};
@@ -78,8 +77,6 @@ pub struct App {
     pub name: String,
     pub bundle_id: String,
     pub version: String,
-    /// Installed by Sidelight.
-    pub ours: bool,
     /// Its kept copy's folder, when it's on Auto Refresh's list.
     pub kept: Option<String>,
     /// When the newest profile for it runs out.
@@ -524,16 +521,8 @@ fn app_row<'a>(
     refreshing: &[String],
     menu: Option<&str>,
 ) -> Element<'a, Message> {
-    let mut name = Row::new()
-        .push(words(app.name.clone(), appearance::TEXT, look.text))
-        .spacing(7)
-        .align_y(Center);
-    if app.ours {
-        name = name.push(tag(look, "Sidelight".into()));
-    }
+    let name = words(app.name.clone(), appearance::TEXT, look.text);
     let below = format!("{} · {}", app.bundle_id, app.version);
-    // Sidelight's mark goes under a name too long to leave room beside it.
-    let name = name.wrap().vertical_spacing(2);
     let mut names = column![name, words(below, appearance::TEXT_HELP, look.dim)]
         .spacing(2)
         .width(Fill);
@@ -622,14 +611,13 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
     let team = "Alex Doe (A1B2C3D4E5)";
     // `SIDELIGHT_PREVIEW_LONG`: a long name, to see it wrap clear of the row's right side.
     let long = std::env::var_os("SIDELIGHT_PREVIEW_LONG").is_some();
-    let app = |name: &str, id: &str, version: &str, ours: bool, kept: bool, days: i64| App {
+    let app = |name: &str, id: &str, version: &str, kept: bool, days: i64| App {
         name: match (long, name) {
             (true, "Pixel Arcade") => "Pixel Arcade: The Complete Retro Collection".into(),
             _ => name.into(),
         },
         bundle_id: id.into(),
         version: version.into(),
-        ours,
         kept: kept.then(|| name.to_owned()),
         ends: Some(at(days)),
         // `SIDELIGHT_PREVIEW_ICONS`: a folder of made-up icons, each named as the app, lower case, no spaces.
@@ -648,22 +636,13 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
             "com.example.pixelarcade.A1B2C3D4E5",
             "2.4.1",
             true,
-            true,
             5,
         ),
-        app(
-            "Tune Box",
-            "com.example.tunebox.A1B2C3D4E5",
-            "1.8",
-            true,
-            true,
-            6,
-        ),
+        app("Tune Box", "com.example.tunebox.A1B2C3D4E5", "1.8", true, 6),
         app(
             "Star Maps",
             "com.example.starmaps.A1B2C3D4E5",
             "3.0.2",
-            true,
             false,
             1,
         ),
@@ -671,18 +650,10 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
             "Sky Journal",
             "com.example.skyjournal.A1B2C3D4E5",
             "1.2",
-            true,
             false,
             -3,
         ),
-        app(
-            "Retro Notes",
-            "com.example.retronotes",
-            "1.0.3",
-            false,
-            false,
-            300,
-        ),
+        app("Retro Notes", "com.example.retronotes", "1.0.3", false, 300),
     ];
     apps[0].addons_removed = 2;
     apps[1].addons_removed = 1;
@@ -755,30 +726,19 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
     page
 }
 
-/// Reads what the page shows from `device` (an Apple TV already reached): its apps marked as Sidelight's when
-/// `records` holds their install record, with their kept copy's folder from `kept` (by bundle ID).
-pub async fn read(
-    device: &Device,
-    kept: HashMap<String, String>,
-    records: &Path,
-) -> Result<Read, String> {
+/// Reads what the page shows from `device` (an Apple TV already reached): its apps with their kept copy's
+/// folder from `kept` (by bundle ID).
+pub async fn read(device: &Device, kept: HashMap<String, String>) -> Result<Read, String> {
     let found = tokio::time::timeout(WAIT, device.contents()).await;
     let found = found
         .map_err(|_| t!("device_view_no_answer").to_string())?
         .map_err(|e| super::plain_error::notice_error(&e.to_string()))?;
     let now = SystemTime::now();
-    let ours = |id: &str| {
-        records
-            .join(&device.udid)
-            .join(format!("{id}.txt"))
-            .exists()
-    };
     let data = crate::defaults::get_data_path();
     let apps: Vec<App> = found
         .apps
         .into_iter()
         .map(|app| App {
-            ours: ours(&app.bundle_id),
             kept: kept.get(&app.bundle_id).cloned(),
             ends: contents::runs_out(&found.profiles, &app.bundle_id),
             icon: app

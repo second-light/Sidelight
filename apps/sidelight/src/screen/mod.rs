@@ -1160,8 +1160,7 @@ impl Sidelight {
             Threads::One,
             move || async move {
                 let device = crate::install::reach_apple_tv(&device).await?;
-                let records = crate::defaults::get_update_records_path();
-                device_view::read(&device, kept, &records).await
+                device_view::read(&device, kept).await
             },
             |read| Message::DeviceView(device_view::Message::Read(read)),
         )
