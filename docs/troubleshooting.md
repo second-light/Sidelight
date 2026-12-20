@@ -228,9 +228,21 @@ Apple doesn't publish these numbers; they are what sideloading tools consistentl
 - An app signed with a free Apple ID stops opening 7 days after it was signed. A paid developer team's apps last a
   year. Auto Refresh renews them before then ([auto-refresh.md](auto-refresh.md)).
 - At most 3 sideloaded apps at once on each device. The phone refuses a fourth.
-- At most 10 App IDs in 7 days. Every new app takes one, and every app extension inside it (widgets, share
-  extensions) another. Ticking "Only Register Main Bundle" registers only the app itself; its extensions may then not
-  work. Installing the same app again reuses its App ID.
+- At most 10 App IDs in 7 days. Every new app, Watch app, App Clip and extension (even a widget inside a Watch app)
+  takes one. Installing the same app again reuses its App IDs.
+
+### Saving App IDs or fixing a nested bundle ID error
+Under More options → Advanced, before signing:
+- **Remove Watch App** leaves out the Watch app and everything inside it.
+- **Remove App Extensions** leaves out the main app's widgets, share extensions and other extensions. It keeps the
+  Watch app and its extensions. Neither choice removes App Clips. Sidelight adds anything chosen with **Add Bundle**
+  afterwards, so it stays. Only the parts left in the app need App IDs.
+- **Only Register Main Bundle** keeps those parts and still changes their IDs to match their parent. It asks Apple
+  for just the main app's App ID and profile for this install, then signs every app and extension with that profile.
+  Extensions may not work. Without it, each app and extension gets its own profile.
+
+If a bundle ID doesn't start with its parent app's ID and a dot, Sidelight names the part it couldn't sign. For a
+Watch widget try **Remove Watch App**; for a phone widget try **Remove App Extensions**.
 
 ### "Installed with another Apple ID"
 - Cause: the copy already on the phone was signed with a different Apple ID (another team). Installing over it keeps

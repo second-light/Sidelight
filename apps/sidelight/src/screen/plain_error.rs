@@ -33,11 +33,20 @@ pub fn connection_lost(raw: &str) -> bool {
     CONNECTION_LOST.iter().any(|words| raw.contains(words))
 }
 
+fn bundle_id_error(raw: &str) -> Option<String> {
+    let name = sidelight_utils::invalid_bundle_name(raw)?;
+    let bundle = match name {
+        "" | "an app extension" => t!("progress_unnamed_extension"),
+        name => name.into(),
+    };
+    Some(t!("progress_bundle_id", bundle = bundle).to_string())
+}
+
 /// A failure inside a notice's sentence, a lost connection in plain words.
 pub fn notice_error(raw: &str) -> String {
     match connection_lost(raw) {
         true => t!("notice_connection_lost").to_string(),
-        false => raw.to_string(),
+        false => bundle_id_error(raw).unwrap_or_else(|| raw.to_string()),
     }
 }
 
@@ -74,6 +83,13 @@ pub fn plain_error(raw: &str) -> PlainError {
     }
     if raw.contains(sidelight_utils::PACKAGE_NOT_AS_DESCRIBED) {
         return plain("progress_app_file_faked");
+    }
+    if let Some(body) = bundle_id_error(raw) {
+        return PlainError {
+            title,
+            body,
+            apps: Vec::new(),
+        };
     }
     let Some(at) = raw.find(THREE_APPS) else {
         return PlainError {
@@ -168,6 +184,30 @@ mod tests {
     #[test]
     fn percent_text_hides_over_100() {
         assert_eq!(percent_text(101), None);
+    }
+
+    #[test]
+    fn nested_id_errors_name_the_extension_and_the_remedies() {
+        let local = sidelight_utils::Error::InvalidBundleId("WatchWidgetExtension.appex".into());
+        let shown = plain_error(&local.to_string()).body;
+        for words in [
+            "WatchWidgetExtension.appex",
+            "Remove Watch App",
+            "Remove App Extensions",
+        ] {
+            assert!(shown.contains(words), "{shown}");
+        }
+        let raw = "Appex bundle at \"/Payload/Spotify.app/Watch/WatchApp.app/PlugIns/WatchWidgetExtension.appex\" with identifier \"old.widget\" does not have expected identifier prefix \"new.watch.\"";
+        assert_eq!(plain_error(raw).body, shown);
+        assert_eq!(
+            notice_error(&format!("AppexBundleIDNotPrefixed ({raw})")),
+            shown
+        );
+        assert!(
+            plain_error("AppexBundleIDNotPrefixed")
+                .body
+                .contains("Remove Watch App")
+        );
     }
 
     #[test]

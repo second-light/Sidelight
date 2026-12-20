@@ -76,6 +76,8 @@ pub enum Flag {
     GameMode,
     ProMotion,
     OneProfile,
+    RemoveWatchApp,
+    RemoveAppExtensions,
     LiquidGlass,
     ElleKit,
     AutoRefresh,
@@ -407,6 +409,8 @@ impl PackageScreen {
             Flag::GameMode => &mut o.features.support_game_mode,
             Flag::ProMotion => &mut o.features.support_pro_motion,
             Flag::OneProfile => &mut o.embedding.single_profile,
+            Flag::RemoveWatchApp => &mut o.features.remove_watch_app,
+            Flag::RemoveAppExtensions => &mut o.features.remove_app_extensions,
             Flag::LiquidGlass => &mut o.features.support_liquid_glass,
             Flag::ElleKit => &mut o.features.support_ellekit,
             Flag::AutoRefresh => &mut o.refresh,
@@ -908,6 +912,16 @@ impl PackageScreen {
                 Some(Flag::OneProfile),
             ),
             (
+                t!("options_remove_watch_app"),
+                o.features.remove_watch_app,
+                Some(Flag::RemoveWatchApp),
+            ),
+            (
+                t!("options_remove_app_extensions"),
+                o.features.remove_app_extensions,
+                Some(Flag::RemoveAppExtensions),
+            ),
+            (
                 t!("options_liquid_glass"),
                 o.features.support_liquid_glass,
                 Some(Flag::LiquidGlass),
@@ -1175,14 +1189,33 @@ fn ticked<const N: usize>(
         let row = row![tick(look, on), words(name, appearance::TEXT, ink)]
             .spacing(9)
             .align_y(Center);
-        rows = rows.push(
-            // Grows with a label that wraps; one line is 29 high (30 for the first).
-            button(row)
-                .width(Fill)
-                .padding([if i > 0 { 6.5 } else { 7.0 }, 12.0])
-                .style(move |_, status| style::bare(look, status))
-                .on_press_maybe(flag.map(|flag| Message::Set(flag, !on))),
-        );
+        // Grows with a label that wraps; one line is 29 high (30 for the first).
+        let row = button(row)
+            .width(Fill)
+            .padding([if i > 0 { 6.5 } else { 7.0 }, 12.0])
+            .style(move |_, status| style::bare(look, status))
+            .on_press_maybe(flag.map(|flag| Message::Set(flag, !on)));
+        let hint = match flag {
+            Some(Flag::RemoveWatchApp) => Some(t!("options_remove_watch_app_help")),
+            Some(Flag::RemoveAppExtensions) => Some(t!("options_remove_app_extensions_help")),
+            _ => None,
+        };
+        rows = match hint {
+            Some(hint) => {
+                use iced::widget::tooltip;
+                rows.push(
+                    tooltip(
+                        row,
+                        container(help(hint, look.text)).max_width(280),
+                        tooltip::Position::Top,
+                    )
+                    .padding(9)
+                    .gap(4)
+                    .style(move |_| style::menu_box(look, 9.0)),
+                )
+            }
+            None => rows.push(row),
+        };
     }
     rows.into()
 }

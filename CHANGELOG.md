@@ -5,8 +5,14 @@ Newest first. Most entries link to the document that explains how the change wor
 ## [Unreleased]
 
 ### Added
+- **Remove Watch App and Remove App Extensions** in More options leave out parts you don't need before they use
+  App IDs. Bundles you add yourself stay. ([troubleshooting.md](docs/troubleshooting.md))
 - **Linux on 64-bit Arm.** An AppImage for arm64 (aarch64) computers, `Sidelight-linux-aarch64.appimage`, with
   `sidelight-cli-linux-aarch64` beside it. It is built the same way as the x86_64 one and updates itself too.
+
+### Fixed
+- **Apps with widgets inside a Watch app could fail to install.** Nested apps and extensions now get IDs that
+  follow their parent, and Sidelight names the offending bundle if the IDs still don't match.
 
 ## [1.2.1] - 2026-12-19
 

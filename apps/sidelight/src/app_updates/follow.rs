@@ -249,12 +249,14 @@ pub(crate) mod tests {
         let (icon, tweak) = (dir.join("my icon.png"), dir.join("Tweak.deb"));
         std::fs::write(&icon, b"png").unwrap();
         std::fs::write(&tweak, b"deb").unwrap();
-        let options = SignerOptions {
+        let mut options = SignerOptions {
             custom_icon: Some(icon),
             tweaks: Some(vec![tweak]),
             custom_version: Some("9.9".into()),
             ..Default::default()
         };
+        options.features.remove_watch_app = true;
+        options.features.remove_app_extensions = true;
         let (list, root) = (dir.join("app_updates.json"), dir.join("app_updates"));
         apply(Following::Start(setup()), &install(&options), &list, &root).unwrap();
         let app = AppUpdates::load(&list).apps.remove(0);
@@ -268,6 +270,8 @@ pub(crate) mod tests {
             b"deb"
         );
         assert_eq!(saved.custom_version, None);
+        assert!(saved.features.remove_watch_app);
+        assert!(saved.features.remove_app_extensions);
         assert_eq!((app.page.as_str(), app.shape.as_str()), ("o/n", "tiny.ipa"));
         assert_eq!(
             (app.last_tag.as_str(), app.installed.build.as_str()),
