@@ -107,20 +107,24 @@ pub async fn saved_accounts() -> Result<AccountStore> {
 
 /// The developer services of the account in use, through its saved token (no password asked).
 pub async fn signed_in() -> Result<DeveloperSession> {
-    let mut accounts = saved_accounts().await?;
+    let accounts = saved_accounts().await?;
     let account = accounts.selected_account().ok_or_else(|| {
         anyhow!("No account selected. Please login first using 'sidelight-cli account login'")
     })?;
     log::info!("Restoring session for {}...", account.email());
     let (email, token) = (account.email().clone(), account.xcode_gs_token().clone());
-    match DeveloperSession::new(account.adsid().clone(), token, anisette()).await {
-        // Marked as the app marks it, so the app asks for the sign-in too.
-        Err(e) if sidelight_core::sign_in_ended(&e.to_string()) => {
-            let _ = accounts.set_sign_in_ended_sync(&email, true);
-            Err(anyhow::Error::new(e).context(format!(
-                "Apple has ended the sign-in for {email}: sign in again with 'sidelight-cli account login'"
-            )))
-        }
+    let session = DeveloperSession::new(account.adsid().clone(), token, anisette()).await;
+    // Marked as the app marks it (read again: Auto Refresh may have written meanwhile), so the app asks too.
+    let ended = matches!(&session, Err(e) if sidelight_core::sign_in_ended(&e.to_string()));
+    if ended || session.is_ok() {
+        let _ = saved_accounts()
+            .await?
+            .set_sign_in_ended_sync(&email, ended);
+    }
+    match session {
+        Err(e) if ended => Err(anyhow::Error::new(e).context(format!(
+            "Apple has ended the sign-in for {email}: sign in again with 'sidelight-cli account login'"
+        ))),
         session => Ok(session?),
     }
 }

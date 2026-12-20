@@ -33,9 +33,13 @@ impl Sidelight {
     /// The box for the first Apple ID that needs signing in again, unless put off or a sign-in window is open.
     pub(super) fn offer_sign_in_again(&mut self) {
         WINDOW_OPEN.store(self.main_window.is_some(), Ordering::Relaxed);
+        // An install waiting on the box goes with it, unless its sign-in window is open.
+        let waiting = self.login_windows.is_empty();
         if self.main_window.is_none() {
             self.put_off.clear();
-            self.sign_in_again = None;
+            if self.sign_in_again.take().is_some() && waiting {
+                self.install_after_sign_in = false;
+            }
             return;
         }
         if MARKED.swap(false, Ordering::Relaxed) {
@@ -48,6 +52,7 @@ impl Sidelight {
             .is_some_and(|email| !store.sign_in_ended(email))
         {
             self.sign_in_again = None;
+            self.install_after_sign_in &= !waiting;
         }
         if self.sign_in_again.is_none() && self.login_windows.is_empty() {
             let waiting = store.signed_out().find(|e| !self.put_off.contains(*e));

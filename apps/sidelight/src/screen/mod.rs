@@ -1470,8 +1470,17 @@ impl Sidelight {
             .into();
         // An install to a phone finishes first.
         let installing = matches!(&self.screen, Screen::Progress(p) if p.installing);
+        // It waits for any other box (a pairing code half typed) to close.
+        let guide = matches!(&self.screen, Screen::Settings(page) if page.guide.is_some());
+        let other_box = self.add_certificate.is_some()
+            || self.github_link.is_some()
+            || self.sidestore.is_some()
+            || self.tv_pairing.is_some()
+            || (self.update.is_some() && !installing)
+            || guide;
         if self.questions.is_empty()
             && !installing
+            && !other_box
             && let Some(email) = &self.sign_in_again
         {
             return stack![base, self.view_sign_in_again(email)].into();

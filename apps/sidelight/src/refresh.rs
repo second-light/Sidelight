@@ -106,6 +106,11 @@ impl Refresher {
         AccountStore::load_sync(&Some(self.store_path.clone())).map_err(|e| e.to_string())
     }
 
+    /// Whether `account`'s sign-in is marked as ended: an unmarked one is retried as any failure.
+    fn marked(&self, account: &str) -> bool {
+        self.saved().is_ok_and(|s| s.sign_in_ended(account))
+    }
+
     fn run(self) -> thread::JoinHandle<()> {
         thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -151,6 +156,7 @@ impl Refresher {
             }
             if store.sign_in_ended(&phone.account) {
                 log::debug!("{udid}'s apps wait for their Apple ID to sign in again");
+                self.remind_sign_in(phone, now);
                 continue;
             }
             for app in &phone.apps {
@@ -242,7 +248,7 @@ impl Refresher {
                         self.notice(&app.path, &signing_blocked_notice(&phone.account));
                     }
                     // Marked by `install::signed_in`: its other apps wait for the new sign-in too.
-                    Err(e) if sidelight_core::sign_in_ended(&e) => {
+                    Err(e) if sidelight_core::sign_in_ended(&e) && self.marked(&phone.account) => {
                         stopped.insert(phone.account.clone());
                     }
                     Err(e) if e == FULL_INSTALL => {
@@ -316,6 +322,18 @@ impl Refresher {
         self.notice(&app.path, &format!("{state}{reach}"));
     }
 
+    /// Asks again, now and then, for an ended sign-in while one of its apps has two days or less left.
+    fn remind_sign_in(&self, phone: &RefreshDevice, now: DateTime<Utc>) {
+        if phone
+            .apps
+            .iter()
+            .any(|a| runs_out(a) - now <= chrono::Duration::days(2))
+        {
+            let key = PathBuf::from(format!("sign-in-ended {}", phone.account));
+            self.notice(&key, &t!("notice_sign_in_ended", account = phone.account));
+        }
+    }
+
     /// Keeps the computer awake between passes while an app on a phone is due and not renewed,
     /// with refresh from anywhere on and the computer on mains power; lets it sleep otherwise.
     fn hold_awake_if_due(&self) {
@@ -324,7 +342,9 @@ impl Refresher {
         let remote_on = store.as_ref().is_some_and(|s| s.remote_refresh());
         let local_only = self.local_only.lock().unwrap().clone();
         let due = store.as_ref().is_some_and(|s| {
-            let renewable = |d: &&RefreshDevice| !d.is_mac && !s.signing_blocked(&d.account);
+            let renewable = |d: &&RefreshDevice| {
+                !d.is_mac && !s.signing_blocked(&d.account) && !s.sign_in_ended(&d.account)
+            };
             s.refreshes().values().filter(renewable).any(|d| {
                 let paired = crate::remote::setup::pairing_path(&d.udid).exists();
                 d.apps
@@ -894,10 +914,14 @@ pub(crate) fn note_signing(store_path: &Path, account: &str, outcome: Result<(),
 
 /// Apple has ended `account`'s saved sign-in: marked, so Settings, the tray and the window's box ask for a new sign-in
 /// and Auto Refresh leaves its apps alone until then; a notification says so once, while the window is closed.
-pub(crate) fn note_sign_in_ended(store_path: &Path, account: &str) {
+pub(crate) fn note_sign_in_ended(store_path: &Path, account: &str, ended: bool) {
     let marked = AccountStore::load_sync(&Some(store_path.to_path_buf()))
-        .and_then(|mut store| store.set_sign_in_ended_sync(account, true));
+        .and_then(|mut store| store.set_sign_in_ended_sync(account, ended));
     match marked {
+        Ok(true) if !ended => {
+            log::info!("The saved sign-in of {account} works again");
+            crate::screen::marked();
+        }
         Ok(true) => {
             log::warn!("Apple has ended the saved sign-in of {account}");
             crate::screen::marked();

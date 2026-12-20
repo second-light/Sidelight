@@ -97,13 +97,15 @@ pub fn plan(
         .selected_account()
         .map(|a| a.email().clone())
         .ok_or_else(|| t!("error_sign_in_first").to_string())?;
-    // Apple has ended a sign-in it would use: signed in again at the computer first.
-    let own = phone.listed(original_id).map(|_| &phone.account);
-    if [Some(&chosen), own]
-        .into_iter()
-        .flatten()
-        .any(|e| store.sign_in_ended(e))
-    {
+    let own = &phone.account;
+    let usable = store.get_account(own).is_some() && !store.signing_blocked(own);
+    // Apple has ended the sign-in it would use: signed in again at the computer first, never a second copy.
+    let signs = if usable && phone.listed(original_id).is_some() {
+        own
+    } else {
+        &chosen
+    };
+    if store.sign_in_ended(signs) {
         return Err(t!("progress_sign_in_ended").to_string());
     }
     let Some(listed) = phone.listed(original_id) else {
@@ -115,8 +117,6 @@ pub fn plan(
             second_copy: false,
         });
     };
-    let own = &phone.account;
-    let usable = store.get_account(own).is_some() && !store.signing_blocked(own);
     Ok(InstallPlan {
         account: if usable { own.clone() } else { chosen },
         custom_identifier: listed.bundle_id.clone().filter(|_| usable),
@@ -337,6 +337,7 @@ pub(crate) mod tests {
             ("own@example.com", "com.game.one", true),
             ("own@example.com", "com.new.app", false), // not its Apple ID's app
             ("chosen@example.com", "com.new.app", true),
+            ("chosen@example.com", "com.game.one", false), // signed with its own Apple ID
         ] {
             let (mut s, dir) = store(&accounts, Some("chosen@example.com"), &[]);
             s.set_sign_in_ended_sync(ended, true).unwrap();

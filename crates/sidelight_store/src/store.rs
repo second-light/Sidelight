@@ -207,9 +207,12 @@ impl AccountStore {
         self.save().await
     }
 
+    /// A new Apple ID becomes the one in use; one signed in again leaves the choice as it was.
     fn put_in_use(&mut self, account: GsaAccount) {
         self.sign_in_ended.remove(&account.email);
-        self.selected_account = Some(account.email.clone());
+        if !self.accounts.contains_key(&account.email) || self.selected_account.is_none() {
+            self.selected_account = Some(account.email.clone());
+        }
         self.accounts.insert(account.email.clone(), account);
     }
 
@@ -636,8 +639,22 @@ mod tests {
         assert_eq!(loaded.signed_out().collect::<Vec<_>>(), [&email]);
 
         let mut again = loaded.clone();
+        let other = GsaAccount::new(
+            "b@example.com".into(),
+            "B".into(),
+            "2".into(),
+            "t".into(),
+            "".into(),
+        );
+        again.accounts_add_sync(other).unwrap();
         again.accounts_add_sync(account).unwrap();
         assert!(!again.sign_in_ended(&email), "a new sign-in clears it");
+        let chosen = again.selected_account().map(|a| a.email().as_str());
+        assert_eq!(
+            chosen,
+            Some("b@example.com"),
+            "signing in again keeps the one in use"
+        );
         let mut removed = loaded;
         removed.accounts_remove_sync(&email).unwrap();
         assert!(!removed.sign_in_ended(&email));

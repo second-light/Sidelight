@@ -28,12 +28,14 @@ pub(crate) async fn signed_in(account: &GsaAccount) -> Result<DeveloperSession, 
     let session = DeveloperSession::new(adsid, account.xcode_gs_token().clone(), anisette)
         .await
         .map_err(|e| e.to_string());
-    if let Err(e) = &session
-        && sidelight_core::sign_in_ended(e)
-    {
-        let saved = get_data_path().join("accounts.json");
-        crate::refresh::note_sign_in_ended(&saved, account.email());
-    }
+    // A sign-in that works again (the ended one came from a passing fault) is unmarked.
+    let ended = match &session {
+        Ok(_) => false,
+        Err(e) if sidelight_core::sign_in_ended(e) => true,
+        Err(_) => return session,
+    };
+    let saved = get_data_path().join("accounts.json");
+    crate::refresh::note_sign_in_ended(&saved, account.email(), ended);
     session
 }
 
