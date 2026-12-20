@@ -63,7 +63,7 @@ the same choices you made on the install page. Your data stays.
   you're using the app, because installing an app closes it. To tell, Sidelight reads the device's activity log for a
   few seconds: an app in use writes to it all the time, and one that's closed or paused in the background doesn't. If
   the app is in use, Sidelight looks again 10 minutes later. An app found in use every time for a whole day is updated
-  anyway, so an update never waits for ever.
+  anyway, so an update never waits for ever. An app that's open but doing nothing at all may not show up as in use.
 - **On an Apple TV,** an update installs the next time it's in reach. **On This Mac,** it installs straight away.
 - **Away from home,** with Refresh from anywhere on, updates reach the device through Tailscale too.
 

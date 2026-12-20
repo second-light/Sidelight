@@ -45,6 +45,8 @@ pub(crate) enum Refused {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Done {
     Updated,
+    /// The device already had it (put on some other way): dropped without a notice.
+    AlreadyThere,
     NotYet(Why),
 }
 
@@ -510,11 +512,11 @@ async fn install<W: World>(
     };
     let version = waiting.version.short.clone();
     match world.install(app, now_marked).await {
-        Ok(Done::Updated) => {
+        Ok(done @ (Done::Updated | Done::AlreadyThere)) => {
             state.retry.remove(&app.id);
             state.in_use.remove(&app.id);
             state.lines.insert(app.id.clone(), Line::UpToDate);
-            return true;
+            return done == Done::Updated;
         }
         Ok(Done::NotYet(why)) => {
             match why {
@@ -565,7 +567,6 @@ fn next_try(last: Option<(Instant, Duration)>) -> (Instant, Duration) {
 pub(crate) const RETRY_AFTER: Duration = Duration::from_secs(30 * 60);
 pub(crate) const RETRY_MAX: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// Changes the saved entry for `app` (found again by its id).
 /// Whether a release still offered (a test version only if they're used) holds the file with checksum `sha`.
 fn still_offered(releases: &[GhRelease], use_tests: bool, sha: &str) -> bool {
     releases
@@ -575,6 +576,7 @@ fn still_offered(releases: &[GhRelease], use_tests: bool, sha: &str) -> bool {
         .any(|a| super::hex(&a.file.key()) == sha)
 }
 
+/// Changes the saved entry for `app` (found again by its id).
 fn save(list: &Path, app: &FollowedApp, edit: impl FnOnce(&mut FollowedApp)) {
     let changed = AppUpdates::change(list, |l| {
         if let Some(a) = l.apps.iter_mut().find(|a| a.id == app.id) {
@@ -821,6 +823,21 @@ pub(crate) mod tests {
                 fake.notices.borrow()
             );
         }
+        let (list, fake) = one_waiting("answer-already");
+        *fake.install.borrow_mut() = Some(Ok(Done::AlreadyThere));
+        let mut state = State::new(Instant::now());
+        pressed(&mut state, "a");
+        run(look(
+            &mut state,
+            &fake,
+            &list,
+            &mut HashSet::from(["a".to_string()]),
+        ));
+        assert_eq!(
+            fake.notices.borrow().len(),
+            1,
+            "already there: still answered"
+        );
         let (list, fake) = one_waiting("answer-reach");
         *fake.install.borrow_mut() = Some(Ok(Done::NotYet(Why::Reach)));
         let mut state = State::new(Instant::now());
@@ -973,6 +990,7 @@ pub(crate) mod tests {
                     build: "1".into(),
                 },
                 in_use_since: None,
+                in_use_last: None,
             });
             let list = list_with(&dir, vec![app]);
             let fake = answered(listed(listing));
@@ -1249,6 +1267,7 @@ pub(crate) mod tests {
                 build: "2".into(),
             },
             in_use_since: None,
+            in_use_last: None,
         })));
         (list, fake)
     }

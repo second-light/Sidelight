@@ -19,6 +19,8 @@ use crate::install::SignWith;
 const FAR_GAP: Duration = Duration::from_secs(30 * 60);
 /// An app found in use is installed over only after this, so an app never closed still gets its update.
 pub(crate) const IN_USE_WAIT: chrono::TimeDelta = chrono::TimeDelta::hours(24);
+/// Sightings further apart start the day again.
+const IN_USE_GAP: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 
 /// How a device was found.
 pub(crate) enum Found<H> {
@@ -156,9 +158,6 @@ pub(crate) async fn install_waiting_with<R: Reach>(
     let Ok(device) = reach.ready(device).await else {
         return Ok(Done::NotYet(Why::Reach));
     };
-    if !now_marked && let Some(why) = still_in_use(reach, app, &device, list).await {
-        return Ok(Done::NotYet(why));
-    }
     let Some(on_device) = reach.installed(&device, &app.installed_id).await else {
         log::info!(
             "{} isn't on {} any more: its update waits",
@@ -195,7 +194,7 @@ pub(crate) async fn install_waiting_with<R: Reach>(
             }
         });
         super::let_go_in(list, &waiting.file);
-        return Ok(Done::Updated);
+        return Ok(Done::AlreadyThere);
     }
     match team_check(app, &reach.now(app, &device)) {
         Check::Go => {}
@@ -233,6 +232,10 @@ pub(crate) async fn install_waiting_with<R: Reach>(
             }
             return Ok(Done::NotYet(Why::SignIn));
         }
+    }
+    // Last: reading the log takes seconds.
+    if !now_marked && let Some(why) = still_in_use(reach, app, &device, list).await {
+        return Ok(Done::NotYet(why));
     }
     let Some(_held) = reach.hold(&app.udid) else {
         return Ok(Done::NotYet(Why::Reach));
@@ -293,8 +296,7 @@ pub(crate) async fn install_waiting_with<R: Reach>(
     Ok(Done::Updated)
 }
 
-/// Why the update waits for the app to close, if it does: it's in use, or the device doesn't say, and less than a
-/// day has passed since a look first found it so (saved, so a restart doesn't start the day again).
+/// Why the update waits, if it does: the app is in use (or the device doesn't say), and not yet for a whole day.
 async fn still_in_use<R: Reach>(
     reach: &R,
     app: &FollowedApp,
@@ -314,17 +316,21 @@ async fn still_in_use<R: Reach>(
         }
     };
     let now = chrono::Utc::now();
-    let since = app.waiting.as_ref()?.in_use_since;
-    let Some(since) = since else {
-        let id = app.id.clone();
-        let _ = AppUpdates::change(list, |l| {
-            let found = l.apps.iter_mut().find(|a| a.id == id);
-            if let Some(w) = found.and_then(|a| a.waiting.as_mut()) {
-                w.in_use_since = Some(now);
-            }
-        });
-        return Some(why);
+    let waiting = app.waiting.as_ref()?;
+    let since = match waiting
+        .in_use_last
+        .is_some_and(|last| now - last < IN_USE_GAP)
+    {
+        true => waiting.in_use_since.unwrap_or(now),
+        false => now,
     };
+    let id = app.id.clone();
+    let _ = AppUpdates::change(list, |l| {
+        let found = l.apps.iter_mut().find(|a| a.id == id);
+        if let Some(w) = found.and_then(|a| a.waiting.as_mut()) {
+            (w.in_use_since, w.in_use_last) = (Some(since), Some(now));
+        }
+    });
     if now - since < IN_USE_WAIT {
         return Some(why);
     }
@@ -663,6 +669,7 @@ mod tests {
                 build: "2".into(),
             },
             in_use_since: None,
+            in_use_last: None,
         });
         let list = dir.join("app_updates.json");
         let saved = app.clone();
@@ -688,7 +695,7 @@ mod tests {
         let fake = Fake::default();
         assert_eq!(go(&fake, &app, false, &list), Ok(Done::Updated));
         let seen = fake.seen.borrow();
-        assert_eq!(seen.len(), 4, "in use, still there, the team, the install");
+        assert_eq!(seen.len(), 4, "still there, the team, in use, the install");
         assert!(seen.iter().all(|name| name == "ready"), "{seen:?}");
     }
 
@@ -798,6 +805,29 @@ mod tests {
         assert_eq!(fake.puts.get(), 1);
     }
 
+    /// Found in use, then again two days later: the day starts again.
+    #[test]
+    fn a_gap_starts_the_day_again() {
+        let (_, list, _) = waiting("a-gap");
+        let now = chrono::Utc::now();
+        AppUpdates::change(&list, |l| {
+            let w = l.apps[0].waiting.as_mut().unwrap();
+            (w.in_use_since, w.in_use_last) = (
+                Some(now - chrono::TimeDelta::days(2)),
+                Some(now - chrono::TimeDelta::hours(3)),
+            );
+        })
+        .unwrap();
+        let app = AppUpdates::load(&list).apps.remove(0);
+        let fake = Fake {
+            in_use: Ok(Some(true)),
+            ..Default::default()
+        };
+        assert_eq!(go(&fake, &app, false, &list), Ok(Done::NotYet(Why::InUse)));
+        assert!(in_use_since(&list).unwrap() >= now, "started again");
+        assert_eq!(fake.puts.get(), 0);
+    }
+
     #[test]
     fn check_now_installs_when_in_reach_in_use_or_not() {
         for in_use in [Ok(Some(true)), Err("os_trace_relay".to_string())] {
@@ -898,6 +928,7 @@ mod tests {
     fn signed_out_waits_for_sign_in() {
         let (app, list, _) = waiting("signed-out");
         let fake = Fake {
+            in_use: Ok(Some(true)), // never asked: the log is read last
             now: Now::AppleId {
                 signed_in: false,
                 blocked: false,
@@ -969,7 +1000,7 @@ mod tests {
             }),
             ..Fake::default()
         };
-        assert_eq!(go(&fake, &app, true, &list), Ok(Done::Updated));
+        assert_eq!(go(&fake, &app, true, &list), Ok(Done::AlreadyThere));
         assert_eq!(fake.puts.get(), 0);
         let saved = AppUpdates::load(&list).apps.remove(0);
         assert!(saved.waiting.is_none());
