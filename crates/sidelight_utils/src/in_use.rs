@@ -137,7 +137,7 @@ mod tests {
         assert_eq!(path_of(&[]), None);
     }
 
-    /// Run by hand: `SIDELIGHT_PROBE=<device name> SIDELIGHT_PROBE_APP=<bundle id> ... --ignored --nocapture`.
+    /// Run by hand: `SIDELIGHT_PROBE=<device name or UDID> SIDELIGHT_PROBE_APP=<bundle id> ... --ignored --nocapture`.
     #[tokio::test]
     #[ignore]
     async fn in_use_on_a_real_device() {
@@ -148,7 +148,7 @@ mod tests {
         let usbmuxd = crate::device::usbmuxd().connect(0).await;
         for found in usbmuxd.unwrap().get_devices().await.unwrap() {
             let device = Device::new(found).await;
-            if device.name == only {
+            if device.name == only || device.udid == only {
                 let started = std::time::Instant::now();
                 let used = device.app_in_use(&id).await;
                 println!("{id}: {used:?} in {:?}", started.elapsed());
