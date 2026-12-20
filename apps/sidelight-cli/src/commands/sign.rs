@@ -89,7 +89,8 @@ fn addons_to_remove(args: &SignArgs, bundle: &Bundle) -> Vec<String> {
         .remove_addons
         .iter()
         .filter_map(|name| {
-            let wanted = match name.ends_with(".appex") || name.starts_with("Watch/") {
+            let lower = name.to_ascii_lowercase();
+            let wanted = match lower.ends_with(".appex") || lower.starts_with("watch/") {
                 true => name.clone(),
                 false => format!("{name}.appex"),
             };
