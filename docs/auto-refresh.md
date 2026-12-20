@@ -22,7 +22,7 @@ What it does:
 
 An app is renewed 3 days before its profile ends. A free account's app is therefore due 4 days after it was installed.
 
-The menu bar or tray menu has an "Auto-Refresh Apps" submenu: each phone in name order, then each of its apps as "<app>: runs out in 5 days" (or "has run out"), each with "Refresh Now" and "Stop Auto Refresh". Refresh Now waits up to 60 seconds for the phone on the cable or the same Wi-Fi, then renews the app at once. Stop Auto Refresh stops refreshing the app and deletes its kept copy.
+The menu bar or tray menu has an "Auto-Refresh Apps" submenu: each phone in name order, then each of its apps as "<app>: runs out in 5 days" (or "has run out"), each with "Refresh Now" and "Stop Auto Refresh". Refresh Now waits up to 60 seconds for the phone on the cable or the same Wi-Fi, then renews the app at once. Stop Auto Refresh stops refreshing the app and deletes its kept copy. The same two are in each app's "…" menu on the [Apps and Profiles](apps-and-profiles.md) page.
 
 On the Mac and Windows the menu is made once. Every 30 s, and after an install, Refresh Now or Stop Auto Refresh, its lines are brought up to date in place: each keeps its place and only its words change, and a line is added or taken away only when an app or phone is. So a line chosen just as the menu changes still does what it says. On Linux the menu is made anew each time (GTK can't change a submenu's words in place there), with the same fixed id for each line, so a choice is still found.
 
