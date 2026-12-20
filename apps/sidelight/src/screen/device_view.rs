@@ -11,8 +11,13 @@ use iced::{Color, Element};
 use rust_i18n::t;
 use sidelight_utils::{Device, contents};
 
-use super::parts::{gutter, headed, line, middle, page_list, setting, small, words};
-use crate::appearance::{self, HACK, INTER_MEDIUM, INTER_SEMIBOLD, Look, Symbol, style};
+use super::parts::{
+    gutter, headed, item_then_remove, line, middle, page_list, setting, small, words,
+};
+use crate::appearance::{
+    self, Align, HACK, INTER_MEDIUM, INTER_SEMIBOLD, Look, MENU_GAP_NEAR, Symbol, popover, ringed,
+    style,
+};
 use crate::install::long_date;
 
 /// The page's scroll area.
@@ -40,6 +45,8 @@ pub enum Message {
     Refresh(String),
     /// Take an app off Auto Refresh, by its kept copy's folder (the tray's Stop Auto Refresh).
     Stop(String),
+    /// An Auto Refresh app's "…" menu opened, by its kept copy's folder, or closed.
+    Menu(Option<String>),
     /// Remove every profile no app needs: run out, or replaced by a newer one for the same app.
     RemoveOld,
     /// Read the device again.
@@ -115,6 +122,8 @@ pub struct DeviceScreen {
     pub removing: bool,
     /// Kept apps sent to Refresh Now from here, by folder.
     pub refreshing: Vec<String>,
+    /// The app whose "…" menu is open, by folder.
+    pub menu: Option<String>,
     /// Its device dropped off (a phone on Wi-Fi, as it locks): what shows is from the last read.
     pub away: bool,
 }
@@ -130,6 +139,7 @@ impl DeviceScreen {
             problem: None,
             removing: false,
             refreshing: Vec::new(),
+            menu: None,
             away: false,
         }
     }
@@ -137,8 +147,13 @@ impl DeviceScreen {
     pub fn update(&mut self, message: Message) {
         match message {
             Message::Tab(tab) => self.tab = tab,
-            Message::Refresh(folder) => self.refreshing.push(folder),
+            Message::Menu(open) => self.menu = open,
+            Message::Refresh(folder) => {
+                self.menu = None;
+                self.refreshing.push(folder);
+            }
             Message::Stop(folder) => {
+                self.menu = None;
                 let kept = self.apps.iter_mut().flatten().map(|a| &mut a.kept);
                 kept.filter(|k| k.as_ref() == Some(&folder))
                     .for_each(|k| *k = None);
@@ -318,7 +333,7 @@ impl DeviceScreen {
         sorted.sort_by_key(|a| a.ends.unwrap_or(SystemTime::UNIX_EPOCH + Duration::MAX / 2));
         let rows = sorted
             .into_iter()
-            .map(|app| app_row(look, app, now, &self.refreshing))
+            .map(|app| app_row(look, app, now, &self.refreshing, self.menu.as_deref()))
             .collect();
         let count = words(apps.len().to_string(), appearance::TEXT_HELP, look.dim);
         boxed(
@@ -497,13 +512,17 @@ fn left_words(ends: SystemTime, now: SystemTime, look: Look) -> (String, Color) 
     (said.into(), ink)
 }
 
+/// An Auto Refresh app's menu: wide enough for the longest wording (German's) on one line.
+const APP_MENU_W: f32 = 290.0;
+
 /// Its name (and Sidelight's mark), bundle ID and version; on the right, how long it has and, for an Auto
-/// Refresh app, Refresh and Stop Auto Refresh.
+/// Refresh app, its "…" menu: Refresh, then Stop Auto Refresh.
 fn app_row<'a>(
     look: Look,
     app: &'a App,
     now: SystemTime,
     refreshing: &[String],
+    menu: Option<&str>,
 ) -> Element<'a, Message> {
     let mut name = Row::new()
         .push(words(app.name.clone(), appearance::TEXT, look.text))
@@ -525,31 +544,35 @@ fn app_row<'a>(
         };
         names = names.push(words(said, appearance::TEXT_HELP, look.dim));
     }
-    // An Auto Refresh app's buttons go on their own line, clear of a long name or wording.
-    if let Some(folder) = &app.kept {
-        let sent = refreshing.contains(folder);
-        let refresh = (!sent).then(|| Message::Refresh(folder.clone()));
-        let stop = Some(Message::Stop(folder.clone()));
-        names = names.push(iced::widget::Space::new().height(4)).push(
-            row![
-                small(
-                    look,
-                    t!("device_view_refresh").into(),
-                    Some(Symbol::Refresh),
-                    refresh
-                ),
-                small(look, t!("tray_forget").into(), None, stop),
-            ]
-            .spacing(8)
-            .wrap()
-            .vertical_spacing(8),
-        );
-    }
     let icon = super::package::icon_picture(look, app.icon.clone(), ICON, 1.0);
     let mut parts = row![icon, names].spacing(12).align_y(Center);
     if let Some(ends) = app.ends {
         let (said, ink) = left_words(ends, now, look);
         parts = parts.push(words(said, appearance::TEXT_HELP, ink));
+    }
+    if let Some(folder) = &app.kept {
+        let open = menu == Some(folder.as_str());
+        // Greyed while a Refresh sent from here runs.
+        let toggle =
+            (!refreshing.contains(folder)).then(|| Message::Menu((!open).then(|| folder.clone())));
+        let more = small(look, String::new(), Some(Symbol::More), toggle);
+        let choices = item_then_remove(
+            look,
+            APP_MENU_W,
+            (
+                Symbol::Refresh,
+                t!("device_view_refresh").into(),
+                Message::Refresh(folder.clone()),
+            ),
+            (t!("tray_forget").into(), Message::Stop(folder.clone())),
+        );
+        parts = parts.push(popover(
+            ringed(open, look, appearance::RADIUS_SMALL, more),
+            open.then_some(choices),
+            Align::Right,
+            MENU_GAP_NEAR,
+            Message::Menu(None),
+        ));
     }
     container(parts).padding([8, 12]).into()
 }
@@ -725,6 +748,10 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
         profiles,
     })));
     page.tab = tab;
+    // `SIDELIGHT_PREVIEW_MENU`: the first Auto Refresh app's "…" menu open.
+    if std::env::var_os("SIDELIGHT_PREVIEW_MENU").is_some() {
+        page.menu = page.apps.iter().flatten().find_map(|a| a.kept.clone());
+    }
     page
 }
 
