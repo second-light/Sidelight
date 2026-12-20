@@ -645,6 +645,9 @@ impl<'a> From<Vec<u8>> for Digest<'a> {
     }
 }
 
+/// Bytes read by [MultiDigest::from_reader] since the program started: a caller can show how far signing has got.
+pub static DIGESTED_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Holds multiple computed digests for content.
 pub struct MultiDigest {
     pub sha1: Digest<'static>,
@@ -669,6 +672,7 @@ impl MultiDigest {
 
             sha1.update(&buffer[0..read]);
             sha256.update(&buffer[0..read]);
+            DIGESTED_BYTES.fetch_add(read as u64, std::sync::atomic::Ordering::Relaxed);
         }
 
         let sha1 = sha1.finish().as_ref().to_vec();

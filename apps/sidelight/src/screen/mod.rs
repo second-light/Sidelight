@@ -14,7 +14,7 @@ use iced::{Element, Subscription, Task, window};
 use rust_i18n::t;
 use sidelight_store::AccountStore;
 use sidelight_utils::SignerApp;
-use sidelight_utils::{Device, on_cable};
+use sidelight_utils::{Device, SignerInstallMode, SignerMode, on_cable};
 
 use crate::certificate_reset::ConfirmationRequest;
 use crate::refresh::ConnectedDevices;
@@ -156,6 +156,8 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                         Message::Install(package::Message::Set(package::Flag::AutoRefresh, true))
                     }
                     "install" => Message::Install(package::Message::RequestInstallation),
+                    "export" => Message::Install(package::Message::Mode(SignerInstallMode::Export)),
+                    "adhoc" => Message::Install(package::Message::Signing(SignerMode::Adhoc)),
                     "more" => Message::Install(package::Message::MoreOptions),
                     "addon" => match rest.parse() {
                         Ok(i) => Message::Install(package::Message::Addon(i)),
