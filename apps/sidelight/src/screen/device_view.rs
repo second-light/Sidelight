@@ -321,24 +321,31 @@ impl DeviceScreen {
         page.into()
     }
 
-    fn apps(&self, look: Look, now: SystemTime) -> Element<'_, Message> {
+    fn apps<'a>(&'a self, look: Look, now: SystemTime) -> Element<'a, Message> {
         let Some(apps) = &self.apps else {
             return reading(look, &self.problem);
         };
         let mut sorted = Vec::from_iter(apps);
         // Run out first, then the soonest to run out.
         sorted.sort_by_key(|a| a.ends.unwrap_or(SystemTime::UNIX_EPOCH + Duration::MAX / 2));
-        let rows = sorted
-            .into_iter()
-            .map(|app| app_row(look, app, now, &self.refreshing, self.menu.as_deref()))
-            .collect();
-        let count = words(apps.len().to_string(), appearance::TEXT_HELP, look.dim);
-        boxed(
-            look,
-            t!("device_view_sideloaded_apps"),
-            Some(count.into()),
-            rows,
-        )
+        // Auto Refresh apps first, what people come here for; the rest under them.
+        let (kept, other): (Vec<_>, Vec<_>) = sorted.into_iter().partition(|a| a.kept.is_some());
+        let group = |title: String, apps: Vec<&'a App>| {
+            let count = words(apps.len().to_string(), appearance::TEXT_HELP, look.dim);
+            let rows = apps
+                .into_iter()
+                .map(|app| app_row(look, app, now, &self.refreshing, self.menu.as_deref()))
+                .collect();
+            boxed(look, title, Some(count.into()), rows)
+        };
+        if kept.is_empty() {
+            return group(t!("device_view_sideloaded_apps").into(), other);
+        }
+        let mut page = column![group(t!("options_auto_refresh").into(), kept)].spacing(14);
+        if !other.is_empty() {
+            page = page.push(group(t!("device_view_other_apps").into(), other));
+        }
+        page.into()
     }
 
     fn profiles(&self, look: Look, now: SystemTime) -> Element<'_, Message> {
