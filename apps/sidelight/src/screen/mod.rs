@@ -154,6 +154,12 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                         Message::Install(package::Message::Set(package::Flag::AutoRefresh, true))
                     }
                     "install" => Message::Install(package::Message::RequestInstallation),
+                    "more" => Message::Install(package::Message::MoreOptions),
+                    "addon" => match rest.parse() {
+                        Ok(i) => Message::Install(package::Message::Addon(i)),
+                        Err(_) => continue,
+                    },
+                    "all-addons" => Message::Install(package::Message::AllAddons),
                     "refresh" => match rest.split_once(' ') {
                         Some((udid, app)) => Message::RefreshNow {
                             udid: udid.into(),
