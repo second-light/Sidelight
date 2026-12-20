@@ -113,6 +113,8 @@ pub struct DeviceScreen {
     pub removing: bool,
     /// Kept apps sent to Refresh Now from here, by folder.
     pub refreshing: Vec<String>,
+    /// Its device dropped off (a phone on Wi-Fi, as it locks): what shows is from the last read.
+    pub away: bool,
 }
 
 impl DeviceScreen {
@@ -126,6 +128,7 @@ impl DeviceScreen {
             problem: None,
             removing: false,
             refreshing: Vec::new(),
+            away: false,
         }
     }
 
@@ -166,6 +169,10 @@ impl DeviceScreen {
             Tab::Profiles => self.profiles(look, now),
         };
         let mut page = Column::new().spacing(14);
+        if self.away {
+            let said = t!("device_view_away", device = self.device.name);
+            page = page.push(container(note(look, said.into())).style(move |_| style::group(look)));
+        }
         if let Some(problem) = &self.problem {
             page = page.push(self.trouble(look, problem));
         }
@@ -336,7 +343,7 @@ impl DeviceScreen {
                 look,
                 t!("device_view_remove_all").into(),
                 Some(Symbol::Minus),
-                (!self.removing).then_some(Message::RemoveOld),
+                (!self.removing && !self.away).then_some(Message::RemoveOld),
             );
             let rows = std::iter::once(note(look, t!("device_view_old_help").into()))
                 .chain(old.iter().map(|p| profile_row(look, p, now)))

@@ -125,7 +125,8 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                     "choose-tv" => Message::DeviceChosen(
                         Device::apple_tv(<_>::default(), rest.into(), None).device_id,
                     ),
-                    "choose" => Message::ChooseUdid(rest.into()),
+                    "choose" => Message::ChooseUdid(rest.into(), false),
+                    "drop" => Message::ChooseUdid(rest.into(), true),
                     "shot" => Message::TestShot(rest.into(), None),
                     "code" => Message::TvPairing(tv_pairing::Message::Code(rest.into())),
                     "pair" => Message::TvPairing(tv_pairing::Message::Pair),
@@ -264,7 +265,8 @@ pub enum Message {
     Scaled(window::Id, f32),
     /// A device chosen in the device menu, by its number.
     DeviceChosen(u32),
-    ChooseUdid(String),
+    /// Test commands: a device chosen, or dropped for 10 seconds (`true`), by its UDID.
+    ChooseUdid(String, bool),
     DeviceConnected(Device),
     DeviceDisconnected(u32),
     /// "Pair an Apple TV…" chosen in the device menu, and its box's own messages.
@@ -679,7 +681,18 @@ impl Sidelight {
                 self.chosen = self.selected_device.as_ref().map(|d| d.udid.clone());
                 self.settings_device_changed()
             }
-            Message::ChooseUdid(udid) => match self.devices.iter().find(|d| d.udid == udid) {
+            Message::ChooseUdid(udid, drop) => match self.devices.iter().find(|d| d.udid == udid) {
+                // As a phone on Wi-Fi does as it locks: gone, and back 10 seconds later.
+                Some(device) if drop => {
+                    let (id, device) = (device.device_id, device.clone());
+                    let wait =
+                        || async { tokio::time::sleep(std::time::Duration::from_secs(10)).await };
+                    let back =
+                        crate::background::task(crate::background::Threads::One, wait, move |_| {
+                            Message::DeviceConnected(device.clone())
+                        });
+                    Task::batch([self.disconnected(id), back])
+                }
                 Some(device) => self.update(Message::DeviceChosen(device.device_id)),
                 None => {
                     log::info!("Test command: no device {udid} in the list");
@@ -1867,18 +1880,30 @@ impl Sidelight {
             Screen::Settings(screen) => screen
                 .device_changed(self.selected_device.clone())
                 .map(Message::Settings),
-            // Apps and Profiles follows the device menu: the new one is read; with this Mac or none, Settings shows.
-            Screen::Device(page) => match self.selected_device.clone() {
-                Some(device) if device.is_mac => {
-                    self.back();
-                    self.settings_device_changed()
+            // Apps and Profiles follows the device menu: another device is read; this Mac goes back to Settings.
+            // Its own device only dropped off (a phone on Wi-Fi, as it locks): the page stays, and reads it again on its return.
+            Screen::Device(page) if self.chosen.as_deref() == Some(page.device.udid.as_str()) => {
+                let back = self
+                    .selected_device
+                    .clone()
+                    .filter(|d| d.udid == page.device.udid);
+                match (page.away, back) {
+                    (true, Some(device)) => {
+                        page.away = false;
+                        self.read_device(device)
+                    }
+                    (_, back) => {
+                        page.away = back.is_none();
+                        Task::none()
+                    }
                 }
-                Some(device) if device.udid != page.device.udid => {
+            }
+            Screen::Device(page) => match self.selected_device.clone() {
+                Some(device) if !device.is_mac => {
                     *page = device_view::DeviceScreen::new(device.clone());
                     self.read_device(device)
                 }
-                Some(_) => Task::none(),
-                None => {
+                _ => {
                     self.back();
                     self.settings_device_changed()
                 }
