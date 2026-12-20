@@ -1173,6 +1173,7 @@ impl Sidelight {
                 self.read_device(device)
             }
             device_view::Message::Refresh(folder) => self.refresh_now(device.udid, folder),
+            device_view::Message::Stop(folder) => self.forget(&device.udid, &folder),
             device_view::Message::RemoveOld => task(
                 Threads::One,
                 move || async move {

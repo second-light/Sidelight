@@ -38,6 +38,8 @@ pub enum Message {
     Tab(Tab),
     /// Renew an Auto Refresh app now, by its kept copy's folder.
     Refresh(String),
+    /// Take an app off Auto Refresh, by its kept copy's folder (the tray's Stop Auto Refresh).
+    Stop(String),
     /// Remove every profile no app needs: run out, or replaced by a newer one for the same app.
     RemoveOld,
     /// Read the device again.
@@ -136,6 +138,11 @@ impl DeviceScreen {
         match message {
             Message::Tab(tab) => self.tab = tab,
             Message::Refresh(folder) => self.refreshing.push(folder),
+            Message::Stop(folder) => {
+                let kept = self.apps.iter_mut().flatten().map(|a| &mut a.kept);
+                kept.filter(|k| k.as_ref() == Some(&folder))
+                    .for_each(|k| *k = None);
+            }
             Message::RemoveOld => (self.removing, self.problem) = (true, None),
             Message::Reload => self.problem = None,
             Message::Read(Ok(read)) => {
@@ -491,7 +498,7 @@ fn left_words(ends: SystemTime, now: SystemTime, look: Look) -> (String, Color) 
 }
 
 /// Its name (and Sidelight's mark), bundle ID and version; on the right, how long it has and, for an Auto
-/// Refresh app, Refresh.
+/// Refresh app, Refresh and Stop Auto Refresh.
 fn app_row<'a>(
     look: Look,
     app: &'a App,
@@ -518,20 +525,31 @@ fn app_row<'a>(
         };
         names = names.push(words(said, appearance::TEXT_HELP, look.dim));
     }
+    // An Auto Refresh app's buttons go on their own line, clear of a long name or wording.
+    if let Some(folder) = &app.kept {
+        let sent = refreshing.contains(folder);
+        let refresh = (!sent).then(|| Message::Refresh(folder.clone()));
+        let stop = Some(Message::Stop(folder.clone()));
+        names = names.push(iced::widget::Space::new().height(4)).push(
+            row![
+                small(
+                    look,
+                    t!("device_view_refresh").into(),
+                    Some(Symbol::Refresh),
+                    refresh
+                ),
+                small(look, t!("tray_forget").into(), None, stop),
+            ]
+            .spacing(8)
+            .wrap()
+            .vertical_spacing(8),
+        );
+    }
     let icon = super::package::icon_picture(look, app.icon.clone(), ICON, 1.0);
     let mut parts = row![icon, names].spacing(12).align_y(Center);
     if let Some(ends) = app.ends {
         let (said, ink) = left_words(ends, now, look);
         parts = parts.push(words(said, appearance::TEXT_HELP, ink));
-    }
-    if let Some(folder) = &app.kept {
-        let sent = refreshing.contains(folder);
-        parts = parts.push(small(
-            look,
-            t!("device_view_refresh").into(),
-            Some(Symbol::Refresh),
-            (!sent).then(|| Message::Refresh(folder.clone())),
-        ));
     }
     container(parts).padding([8, 12]).into()
 }
