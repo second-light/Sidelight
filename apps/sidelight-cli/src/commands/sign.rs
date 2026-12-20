@@ -99,10 +99,14 @@ fn addons_to_remove(args: &SignArgs, bundle: &Bundle) -> Vec<String> {
         log::warn!("The app has no add-on named {name}");
     }
     if args.remove_watch_app {
-        named.extend(
-            has.into_iter()
-                .filter(|folder| folder.starts_with("Watch/")),
-        );
+        let watch: Vec<_> = has
+            .into_iter()
+            .filter(|f| f.starts_with("Watch/"))
+            .collect();
+        if watch.is_empty() {
+            log::warn!("The app has no Apple Watch app");
+        }
+        named.extend(watch);
     }
     named
 }
