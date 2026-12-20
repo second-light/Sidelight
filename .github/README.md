@@ -138,7 +138,7 @@ you can leave out the Watch app and its widgets.
 <a href="../docs/add-ons.md"><img src="images/button-how-it-works.svg" height="28" alt="How it works"></a>
 
 <div align="center">
-<img src="images/addons-dark.png" width="880" alt="More options with the Add-ons list: a tick box for each widget, share button and keyboard, and the Remove All button">
+<img src="images/addons-dark.png" width="628" alt="More options with the Add-ons list: a tick box for each widget, share button and keyboard, and the Remove All button">
 </div>
 
 ### Sign-in that works
