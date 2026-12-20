@@ -12,6 +12,13 @@ Newest first. Most entries link to the document that explains how the change wor
 - **Linux on 64-bit Arm.** An AppImage for arm64 (aarch64) computers, `Sidelight-linux-aarch64.appimage`, with
   `sidelight-cli-linux-aarch64` beside it. It is built the same way as the x86_64 one and updates itself too.
 
+### Fixed
+- **Thin icons could lose their middle row on Windows and Linux at 100% scale.** The graphics card's picture shader
+  rounded a half pixel to the even side, so a 13-point icon that started on a half pixel was drawn in 12 rows and a
+  one-pixel line (a minus, a plus's crossbar) vanished. Pictures are now rounded as the shapes already were. The Mac
+  and the software renderer were not affected, and the Mac's pictures are unchanged. The shader is `iced_wgpu` 0.14.0
+  carried in `3rdparty/` with its one change in `patches/`.
+
 ## [1.2.1] - 2026-12-19
 
 ### Fixed
