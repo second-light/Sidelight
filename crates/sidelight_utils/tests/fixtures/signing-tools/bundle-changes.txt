@@ -28,7 +28,7 @@ list: ok
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>com.example.main</string>
+	<string>new.id.TEAM</string>
 	<key>CFBundleName</key>
 	<string>New Name</string>
 	<key>CFBundleExecutable</key>

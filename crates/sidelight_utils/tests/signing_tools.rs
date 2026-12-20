@@ -491,7 +491,7 @@ fn bundle_changes() {
     writeln!(
         out,
         "no match: {}",
-        result(res.set_matching_identifier("com.example.main", "new.id"))
+        result(main.rewrite_identifiers("com.example.main"))
     )
     .unwrap();
     assert_eq!(before, std::fs::read(&untouched).unwrap());
@@ -499,7 +499,7 @@ fn bundle_changes() {
     writeln!(
         out,
         "matching: {}",
-        result(ext.set_matching_identifier("com.example.main", "new.id.TEAM"))
+        result(main.rewrite_identifiers("new.id.TEAM"))
     )
     .unwrap();
     writeln!(out, "{}", plist_text(&ext_dir.join("Info.plist"))).unwrap();
