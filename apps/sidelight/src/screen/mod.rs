@@ -25,6 +25,7 @@ use windows::login_window;
 pub(crate) mod certificates;
 mod code_entry;
 mod device_service;
+mod device_view;
 pub(crate) mod general;
 pub(crate) mod github_link;
 mod guide;
@@ -227,6 +228,8 @@ pub enum Message {
     },
     Main(general::Message),
     Settings(settings::Message),
+    /// Apps and Profiles (device_view.rs).
+    DeviceView(device_view::Message),
     Certificates(certificates::Message),
     GitHubLink(github_link::Message),
     /// The Install SideStore box's steps.
@@ -323,6 +326,8 @@ pub struct Sidelight {
     screen: Screen,
     /// The page Settings was opened from, for its Back.
     before_settings: Option<Box<Screen>>,
+    /// Settings, while Apps and Profiles is open over it.
+    before_device: Option<Box<Screen>>,
     /// The install page, kept while its progress shows, for Back after a failure.
     install_page: Option<package::PackageScreen>,
     devices: Vec<Device>,
@@ -389,6 +394,7 @@ pub struct Sidelight {
 enum Screen {
     Main(general::GeneralScreen),
     Settings(settings::SettingsScreen),
+    Device(device_view::DeviceScreen),
     Install(package::PackageScreen),
     Progress(progress::ProgressScreen),
 }
@@ -424,6 +430,7 @@ impl Sidelight {
         let app = Self {
             screen: Screen::Main(Default::default()),
             before_settings: None,
+            before_device: None,
             install_page: None,
             devices: Vec::new(),
             selected_device: None,
@@ -792,6 +799,7 @@ impl Sidelight {
             Message::TabPressed { shift: false } => focus_next(),
             Message::Main(message) => self.on_main(message),
             Message::Settings(message) => self.on_settings(message),
+            Message::DeviceView(message) => self.on_device_view(message),
             Message::Certificates(message) => self.on_certificates(message),
             Message::GitHubLink(message) => self.on_github_link(message),
             Message::SideStore(message) => self.on_sidestore(message),
@@ -950,6 +958,7 @@ impl Sidelight {
                 // exit runs no drops: the chosen app's work folder is removed here first
                 self.install_page = None;
                 self.before_settings = None;
+                self.before_device = None;
                 self.screen = Screen::Main(Default::default());
                 let _swap = crate::self_update::quitting();
                 std::process::exit(0);
@@ -1085,6 +1094,27 @@ impl Sidelight {
         reading
     }
 
+    /// Apps and Profiles for the chosen device, over Settings.
+    fn open_device_view(&mut self) -> Task<Message> {
+        let Some(device) = self.selected_device.clone() else {
+            return Task::none();
+        };
+        let page = match preview::board() {
+            Some(_) => device_view::preview(device, Default::default()),
+            None => device_view::DeviceScreen::new(device),
+        };
+        let left = std::mem::replace(&mut self.screen, Screen::Device(page));
+        self.before_device = Some(Box::new(left));
+        Task::none()
+    }
+
+    fn on_device_view(&mut self, message: device_view::Message) -> Task<Message> {
+        if let Screen::Device(page) = &mut self.screen {
+            page.update(message);
+        }
+        Task::none()
+    }
+
     /// Back: from Settings to where it was opened, from an install's progress to its install page, else home.
     fn back(&mut self) {
         let before = match &self.screen {
@@ -1092,6 +1122,7 @@ impl Sidelight {
             Screen::Install(_) => None,
             Screen::Progress(_) => self.install_page.take().map(Screen::Install),
             Screen::Settings(_) => self.before_settings.take().map(|page| *page),
+            Screen::Device(_) => self.before_device.take().map(|page| *page),
         };
         match before {
             Some(page) => self.screen = page,
@@ -1447,7 +1478,7 @@ impl Sidelight {
         }
         let top = match self.screen {
             // Settings' header keeps to its page's width.
-            Screen::Settings(_) => parts::middle(self.view_top_bar()),
+            Screen::Settings(_) | Screen::Device(_) => parts::middle(self.view_top_bar()),
             _ => self.view_top_bar(),
         };
         let mut page = vec![parts::gutter(top)];
@@ -1540,6 +1571,7 @@ impl Sidelight {
                     )
                     .map(Message::Settings);
             }
+            Screen::Device(page) => return page.view(look).map(Message::DeviceView),
             Screen::Progress(page) => page.view(look).map(Message::Progress),
         };
         parts::gutter(page)
@@ -1784,6 +1816,7 @@ impl Sidelight {
         let old = (
             self.install_page.take(),
             self.before_settings.take(),
+            self.before_device.take(),
             std::mem::replace(&mut self.screen, start),
         );
         std::thread::spawn(move || drop(old));

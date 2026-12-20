@@ -1,0 +1,573 @@
+//! Apps and Profiles, opened from Settings' This device: the device's details, its sideloaded apps and the
+//! provisioning profiles on it, with when each runs out.
+use std::time::{Duration, SystemTime};
+
+use iced::Alignment::{Center, End};
+use iced::Length::{Fill, Shrink};
+use iced::widget::{Column, Row, button, column, container, row, text};
+use iced::{Color, Element};
+use rust_i18n::t;
+use sidelight_utils::Device;
+
+use super::parts::{gutter, headed, line, middle, page_list, setting, small, words};
+use crate::appearance::{self, HACK, INTER_MEDIUM, INTER_SEMIBOLD, Look, Symbol, style};
+use crate::install::long_date;
+
+/// The page's scroll area.
+pub const SCROLL: &str = "device-view";
+const DAY: u64 = 24 * 3600;
+/// Fewer days left than this, and the words are amber.
+const SOON: u64 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Info,
+    Apps,
+    Profiles,
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Tab(Tab),
+    /// Renew an Auto Refresh app now, by its bundle ID.
+    Refresh(String),
+    /// Remove every profile no app needs: run out, or replaced by a newer one for the same app.
+    RemoveOld,
+}
+
+/// What the device says about itself.
+#[derive(Debug, Clone)]
+pub struct About {
+    pub model: String,
+    /// The system and its version, as "iOS 26.2".
+    pub system: String,
+    pub developer_mode: Option<bool>,
+}
+
+/// A sideloaded app on the device.
+#[derive(Debug, Clone)]
+pub struct App {
+    pub name: String,
+    pub bundle_id: String,
+    pub version: String,
+    /// Installed by Sidelight.
+    pub ours: bool,
+    /// On Auto Refresh's list, so Sidelight keeps a copy it can renew.
+    pub kept: bool,
+    /// When the newest profile for it runs out.
+    pub ends: Option<SystemTime>,
+}
+
+/// A provisioning profile on the device.
+#[derive(Debug, Clone)]
+pub struct Profile {
+    pub name: String,
+    /// The name of the installed app it is for, when one is.
+    pub app: Option<String>,
+    pub app_id: String,
+    pub team: String,
+    pub ends: SystemTime,
+    /// A newer profile for the same app is on the device.
+    pub replaced: bool,
+}
+
+impl Profile {
+    /// No app needs it: it has run out, or a newer one took over.
+    pub fn old(&self, now: SystemTime) -> bool {
+        self.replaced || self.ends <= now
+    }
+}
+
+pub struct DeviceScreen {
+    pub device: Device,
+    pub tab: Tab,
+    pub about: Option<About>,
+    pub apps: Option<Vec<App>>,
+    pub profiles: Option<Vec<Profile>>,
+}
+
+impl DeviceScreen {
+    pub fn new(device: Device) -> Self {
+        Self {
+            device,
+            tab: Tab::default(),
+            about: None,
+            apps: None,
+            profiles: None,
+        }
+    }
+
+    pub fn update(&mut self, message: Message) {
+        if let Message::Tab(tab) = message {
+            self.tab = tab;
+        }
+    }
+
+    pub fn view(&self, look: Look) -> Element<'_, Message> {
+        let now = SystemTime::now();
+        let body = match self.tab {
+            Tab::Info => self.info(look, now),
+            Tab::Apps => self.apps(look, now),
+            Tab::Profiles => self.profiles(look, now),
+        };
+        let page = container(body).padding(iced::padding::bottom(8));
+        column![
+            gutter(middle(tabs(look, self.tab))),
+            page_list(look, SCROLL, middle(page), 1.0, handle())
+        ]
+        .spacing(14)
+        .into()
+    }
+
+    fn info(&self, look: Look, now: SystemTime) -> Element<'_, Message> {
+        let value = |s: String| words(s, appearance::TEXT, look.text);
+        let device = &self.device;
+        let mut rows = vec![setting(
+            look,
+            t!("settings_device_name"),
+            None,
+            value(device.name.clone()),
+        )];
+        if let Some(about) = &self.about {
+            rows.push(setting(
+                look,
+                t!("device_view_model"),
+                None,
+                value(about.model.clone()),
+            ));
+            rows.push(setting(
+                look,
+                t!("device_view_system"),
+                None,
+                value(about.system.clone()),
+            ));
+        }
+        let udid = text(device.udid.clone())
+            .size(11.5)
+            .font(HACK)
+            .color(look.text);
+        rows.push(setting(look, t!("settings_udid"), None, udid));
+        rows.push(setting(
+            look,
+            t!("device_view_connection"),
+            None,
+            value(connection(device)),
+        ));
+        if let Some(on) = self.about.as_ref().and_then(|a| a.developer_mode) {
+            let said = if on {
+                t!("device_view_on")
+            } else {
+                t!("device_view_off")
+            };
+            rows.push(setting(
+                look,
+                t!("device_view_developer_mode"),
+                None,
+                dot_and(look, if on { look.green } else { look.dim }, said.into()),
+            ));
+        }
+        let mut glance = Vec::new();
+        if let Some(apps) = &self.apps {
+            glance.push(setting(
+                look,
+                t!("device_view_sideloaded_apps"),
+                None,
+                value(apps.len().to_string()),
+            ));
+            let next = apps
+                .iter()
+                .filter_map(|a| Some((a.ends?, a)))
+                .filter(|(ends, _)| *ends > now)
+                .min_by_key(|(ends, _)| *ends);
+            if let Some((ends, app)) = next {
+                let (when, ink) = left_words(ends, now, look);
+                // Plain unless it warns, as the other values are.
+                let ink = if ink == look.dim { look.text } else { ink };
+                let said = t!("device_view_next_app", app = app.name, when = when);
+                glance.push(setting(
+                    look,
+                    t!("device_view_next"),
+                    None,
+                    words(said, appearance::TEXT, ink),
+                ));
+            }
+        }
+        if let Some(profiles) = &self.profiles {
+            let old = profiles.iter().filter(|p| p.old(now)).count();
+            let said = match old {
+                0 => profiles.len().to_string(),
+                _ => t!(
+                    "device_view_profiles_count",
+                    count = profiles.len(),
+                    old = old
+                )
+                .into(),
+            };
+            glance.push(setting(look, t!("device_view_profiles"), None, value(said)));
+        }
+        let mut page = column![boxed(look, t!("settings_this_device"), None, rows)].spacing(14);
+        if !glance.is_empty() {
+            page = page.push(boxed(look, t!("device_view_on_it"), None, glance));
+        }
+        page.into()
+    }
+
+    fn apps(&self, look: Look, now: SystemTime) -> Element<'_, Message> {
+        let Some(apps) = &self.apps else {
+            return reading(look);
+        };
+        let mut sorted = Vec::from_iter(apps);
+        // Run out first, then the soonest to run out.
+        sorted.sort_by_key(|a| a.ends.unwrap_or(SystemTime::UNIX_EPOCH + Duration::MAX / 2));
+        let rows = sorted
+            .into_iter()
+            .map(|app| app_row(look, app, now))
+            .collect();
+        let count = words(apps.len().to_string(), appearance::TEXT_HELP, look.dim);
+        boxed(
+            look,
+            t!("device_view_sideloaded_apps"),
+            Some(count.into()),
+            rows,
+        )
+    }
+
+    fn profiles(&self, look: Look, now: SystemTime) -> Element<'_, Message> {
+        let Some(profiles) = &self.profiles else {
+            return reading(look);
+        };
+        let (mut old, mut used): (Vec<_>, Vec<_>) = profiles.iter().partition(|p| p.old(now));
+        used.sort_by_key(|p| p.ends);
+        old.sort_by_key(|p| p.ends);
+        let count = |n: usize| words(n.to_string(), appearance::TEXT_HELP, look.dim).into();
+        let used_rows = used.iter().map(|p| profile_row(look, p, now)).collect();
+        let mut page = column![boxed(
+            look,
+            t!("device_view_in_use"),
+            Some(count(used.len())),
+            used_rows
+        )]
+        .spacing(14);
+        if !old.is_empty() {
+            let remove = small(
+                look,
+                t!("device_view_remove_all").into(),
+                Some(Symbol::Minus),
+                Some(Message::RemoveOld),
+            );
+            let note = container(words(
+                t!("device_view_old_help"),
+                appearance::TEXT_HELP,
+                look.dim,
+            ))
+            .padding([10, 12])
+            .width(Fill)
+            .into();
+            let rows = std::iter::once(note)
+                .chain(old.iter().map(|p| profile_row(look, p, now)))
+                .collect();
+            page = page.push(boxed(
+                look,
+                t!("device_view_old", count = old.len()),
+                Some(remove),
+                rows,
+            ));
+        }
+        page.into()
+    }
+}
+
+/// The scroll handle's strength at rest: as Settings', but hidden in test builds' pictures
+/// (`SIDELIGHT_PREVIEW_NOHANDLE`).
+fn handle() -> f32 {
+    let hidden = option_env!("SIDELIGHT_TEST_SWITCHES").is_some()
+        && std::env::var_os("SIDELIGHT_PREVIEW_NOHANDLE").is_some();
+    if hidden { 0.0 } else { 1.0 }
+}
+
+/// The three tabs, the chosen one raised.
+fn tabs(look: Look, on: Tab) -> Element<'static, Message> {
+    let tab = |which: Tab, name: String| {
+        let chosen = which == on;
+        let font = if chosen { INTER_SEMIBOLD } else { INTER_MEDIUM };
+        button(container(text(name).size(appearance::TEXT).font(font)).center(Fill))
+            .width(Fill)
+            .height(28)
+            .padding(0)
+            .style(move |_, status| style::segment(look, chosen, status))
+            .on_press(Message::Tab(which))
+    };
+    container(
+        row![
+            tab(Tab::Info, t!("device_view_tab_info").into()),
+            tab(Tab::Apps, t!("device_view_tab_apps").into()),
+            tab(Tab::Profiles, t!("device_view_tab_profiles").into()),
+        ]
+        .spacing(2),
+    )
+    .padding(3)
+    .style(move |_| style::segments(look))
+    .into()
+}
+
+/// A group of rows with lines between, under its heading (and the heading's control, if any).
+fn boxed<'a>(
+    look: Look,
+    title: impl Into<String>,
+    control: Option<Element<'a, Message>>,
+    rows: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let mut body = Column::new();
+    for (i, part) in rows.into_iter().enumerate() {
+        if i > 0 {
+            body = body.push(line(look));
+        }
+        body = body.push(part);
+    }
+    headed(look, title, control, false, body)
+}
+
+fn reading(look: Look) -> Element<'static, Message> {
+    container(words(
+        t!("utilities_loading"),
+        appearance::TEXT_HELP,
+        look.dim,
+    ))
+    .padding([11, 12])
+    .into()
+}
+
+/// How the device is reached: by its cable, or over Wi-Fi (an Apple TV always).
+fn connection(device: &Device) -> String {
+    use idevice::usbmuxd::Connection;
+    let cable = device
+        .usbmuxd_device
+        .as_ref()
+        .is_some_and(|d| matches!(d.connection_type, Connection::Usb));
+    match cable && !device.apple_tv {
+        true => t!("device_view_cable").into(),
+        false => t!("wifi").into(),
+    }
+}
+
+/// A coloured dot, then words.
+fn dot_and(look: Look, dot: Color, said: String) -> Element<'static, Message> {
+    let mark = container(iced::widget::Space::new())
+        .width(7)
+        .height(7)
+        .style(move |_| container::Style {
+            background: Some(dot.into()),
+            border: iced::border::rounded(4),
+            ..Default::default()
+        });
+    row![mark, words(said, appearance::TEXT, look.text)]
+        .spacing(7)
+        .align_y(Center)
+        .into()
+}
+
+/// A small outlined word beside a name, as the device menu's USB.
+fn tag(look: Look, said: String) -> Element<'static, Message> {
+    container(text(said).size(10.5).font(INTER_SEMIBOLD).line_height(1.2))
+        .padding([1, 5])
+        .style(move |_| style::tag(look))
+        .into()
+}
+
+/// How long is left, and its colour: red once run out, amber under `SOON` days.
+fn left_words(ends: SystemTime, now: SystemTime, look: Look) -> (String, Color) {
+    let Ok(left) = ends.duration_since(now) else {
+        return (t!("device_view_ran_out").into(), look.red);
+    };
+    let days = left.as_secs() / DAY;
+    let said = match days {
+        0 => t!("certificate_runs_out_today"),
+        1 => t!("certificate_runs_out_tomorrow"),
+        _ => t!("device_view_days_left", days = days),
+    };
+    let ink = if days < SOON {
+        look.amber_text
+    } else {
+        look.dim
+    };
+    (said.into(), ink)
+}
+
+/// Its name (and Sidelight's mark), bundle ID and version; on the right, how long it has and, for an Auto
+/// Refresh app, Refresh.
+fn app_row<'a>(look: Look, app: &'a App, now: SystemTime) -> Element<'a, Message> {
+    let mut name = Row::new()
+        .push(words(app.name.clone(), appearance::TEXT, look.text))
+        .spacing(7)
+        .align_y(Center);
+    if app.ours {
+        name = name.push(tag(look, "Sidelight".into()));
+    }
+    let below = format!("{} · {}", app.bundle_id, app.version);
+    let names = column![name, words(below, appearance::TEXT_HELP, look.dim)]
+        .spacing(2)
+        .width(Fill);
+    let mut parts = row![names].spacing(12).align_y(Center);
+    if let Some(ends) = app.ends {
+        let (said, ink) = left_words(ends, now, look);
+        parts = parts.push(words(said, appearance::TEXT_HELP, ink));
+    }
+    if app.kept {
+        parts = parts.push(small(
+            look,
+            t!("device_view_refresh").into(),
+            Some(Symbol::Refresh),
+            Some(Message::Refresh(app.bundle_id.clone())),
+        ));
+    }
+    container(parts).padding([8, 12]).into()
+}
+
+/// Its name, app ID and team; on the right, the date it runs out and how long that is, or Replaced.
+fn profile_row<'a>(look: Look, profile: &'a Profile, now: SystemTime) -> Element<'a, Message> {
+    let below = format!("{} · {}", profile.app_id, profile.team);
+    let title = profile.app.clone().unwrap_or_else(|| profile.name.clone());
+    let names = column![
+        words(title, appearance::TEXT, look.text),
+        words(below, appearance::TEXT_HELP, look.dim)
+    ]
+    .spacing(2)
+    .width(Fill);
+    let (said, ink) = left_words(profile.ends, now, look);
+    let status: Element<'_, Message> = if profile.replaced && profile.ends > now {
+        tag(look, t!("device_view_replaced").into())
+    } else {
+        words(said, appearance::TEXT_HELP, ink).into()
+    };
+    let when = column![
+        words(long_date(profile.ends), appearance::TEXT_HELP, look.text),
+        status
+    ]
+    .spacing(3)
+    .align_x(End)
+    .width(Shrink);
+    container(row![names, when].spacing(12).align_y(Center))
+        .padding([8, 12])
+        .into()
+}
+
+/// Test builds: made-up details for the preview boards, `days` from now.
+pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
+    let now = SystemTime::now();
+    let at = |days: i64| {
+        let span = Duration::from_secs(days.unsigned_abs() * DAY + 3 * 3600);
+        if days < 0 { now - span } else { now + span }
+    };
+    let team = "Alex Doe (A1B2C3D4E5)";
+    let app = |name: &str, id: &str, version: &str, ours: bool, kept: bool, days: i64| App {
+        name: name.into(),
+        bundle_id: id.into(),
+        version: version.into(),
+        ours,
+        kept,
+        ends: Some(at(days)),
+    };
+    let apps = vec![
+        app(
+            "Pixel Arcade",
+            "com.example.pixelarcade.A1B2C3D4E5",
+            "2.4.1",
+            true,
+            true,
+            5,
+        ),
+        app(
+            "SideStore",
+            "com.SideStore.SideStore.A1B2C3D4E5",
+            "0.6.2",
+            true,
+            true,
+            6,
+        ),
+        app(
+            "LiveContainer",
+            "com.kdt.livecontainer.A1B2C3D4E5",
+            "3.4.0",
+            true,
+            false,
+            1,
+        ),
+        app(
+            "Sky Journal",
+            "com.example.skyjournal.A1B2C3D4E5",
+            "1.2",
+            true,
+            false,
+            -3,
+        ),
+        app(
+            "Retro Notes",
+            "com.example.retronotes",
+            "1.0.3",
+            false,
+            false,
+            300,
+        ),
+    ];
+    let profile = |id: &str, days: i64, replaced: bool| Profile {
+        name: format!("iOS Team Provisioning Profile: {id}"),
+        app: apps
+            .iter()
+            .find(|a| a.bundle_id == id)
+            .map(|a| a.name.clone()),
+        app_id: id.into(),
+        team: team.into(),
+        ends: at(days),
+        replaced,
+    };
+    let profiles = vec![
+        profile("com.example.pixelarcade.A1B2C3D4E5", 5, false),
+        profile("com.SideStore.SideStore.A1B2C3D4E5", 6, false),
+        profile("com.kdt.livecontainer.A1B2C3D4E5", 1, false),
+        Profile {
+            name: "Retro Notes Development".into(),
+            app: Some("Retro Notes".into()),
+            app_id: "com.example.retronotes".into(),
+            team: "Example Studio (F6G7H8J9K0)".into(),
+            ends: at(300),
+            replaced: false,
+        },
+        profile("com.example.pixelarcade.A1B2C3D4E5", -2, true),
+        profile("com.example.pixelarcade.A1B2C3D4E5", 4, true),
+        profile("com.SideStore.SideStore.A1B2C3D4E5", -9, true),
+        profile("com.example.skyjournal.A1B2C3D4E5", -3, false),
+    ];
+    let (mut apps, mut profiles) = (apps, profiles);
+    let about = match device.apple_tv {
+        // An Apple TV: two apps, their profiles for tvOS.
+        true => {
+            apps.retain(|a| a.name == "Pixel Arcade" || a.name == "Retro Notes");
+            profiles.retain(|p| {
+                p.app
+                    .as_deref()
+                    .is_some_and(|a| a == "Pixel Arcade" || a == "Retro Notes")
+            });
+            for p in &mut profiles {
+                p.name = p.name.replace("iOS", "tvOS");
+            }
+            About {
+                model: "Apple TV 4K".into(),
+                system: "tvOS 26.2".into(),
+                developer_mode: None,
+            }
+        }
+        false => About {
+            model: "iPhone 17".into(),
+            system: "iOS 26.2".into(),
+            developer_mode: Some(true),
+        },
+    };
+    DeviceScreen {
+        device,
+        tab,
+        about: Some(about),
+        apps: Some(apps),
+        profiles: Some(profiles),
+    }
+}
