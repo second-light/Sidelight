@@ -60,6 +60,8 @@ pub struct App {
     /// When the newest profile for it runs out.
     pub ends: Option<SystemTime>,
     pub icon: Option<iced::widget::image::Handle>,
+    /// Add-ons (widgets, share buttons, keyboards) taken out when it was signed.
+    pub addons_removed: usize,
 }
 
 /// A provisioning profile on the device.
@@ -410,9 +412,16 @@ fn app_row<'a>(look: Look, app: &'a App, now: SystemTime) -> Element<'a, Message
     let below = format!("{} · {}", app.bundle_id, app.version);
     // Sidelight's mark goes under a name too long to leave room beside it.
     let name = name.wrap().vertical_spacing(2);
-    let names = column![name, words(below, appearance::TEXT_HELP, look.dim)]
+    let mut names = column![name, words(below, appearance::TEXT_HELP, look.dim)]
         .spacing(2)
         .width(Fill);
+    if app.addons_removed > 0 {
+        let said = match app.addons_removed {
+            1 => t!("device_view_addon_removed"),
+            n => t!("device_view_addons_removed", count = n),
+        };
+        names = names.push(words(said, appearance::TEXT_HELP, look.dim));
+    }
     let icon = super::package::icon_picture(look, app.icon.clone(), ICON, 1.0);
     let mut parts = row![icon, names].spacing(12).align_y(Center);
     if let Some(ends) = app.ends {
@@ -479,6 +488,7 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
         kept,
         ends: Some(at(days)),
         // `SIDELIGHT_PREVIEW_ICONS`: a folder of made-up icons, each named as the app, lower case, no spaces.
+        addons_removed: 0,
         icon: std::env::var_os("SIDELIGHT_PREVIEW_ICONS")
             .map(|dir| {
                 std::path::PathBuf::from(dir)
@@ -487,7 +497,7 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|data| super::package::icon_handle_from_bytes(&data)),
     };
-    let apps = vec![
+    let mut apps = vec![
         app(
             "Pixel Arcade",
             "com.example.pixelarcade.A1B2C3D4E5",
@@ -529,6 +539,8 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
             300,
         ),
     ];
+    apps[0].addons_removed = 2;
+    apps[1].addons_removed = 1;
     let profile = |id: &str, days: i64, replaced: bool| Profile {
         name: format!("iOS Team Provisioning Profile: {id}"),
         app: apps
