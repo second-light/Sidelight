@@ -402,7 +402,7 @@ New to sideloading? The [Quick start](../docs/quick-start.md) walks you through 
 
 <a href="#getting-started"><img src="images/step-1.svg" width="24" align="absmiddle" alt="1"></a> Download Sidelight
 and open it. On Windows without iTunes, hit **Set up** on the main page first. On Linux, make the AppImage runnable
-first (`chmod +x Sidelight-linux-*.appimage`), and check `usbmuxd` is installed.
+first (`chmod +x Sidelight-linux-x86_64.appimage`, or `Sidelight-linux-aarch64.appimage` on an Arm computer), and check `usbmuxd` is installed.
 
 <a href="#getting-started"><img src="images/step-2.svg" width="24" align="absmiddle" alt="2"></a> Plug in your phone and
 tap **Trust** on it.
