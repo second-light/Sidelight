@@ -3,7 +3,6 @@
 pub mod addons;
 pub mod app_sources;
 pub mod apple_tv;
-mod battery;
 mod blocked;
 mod bundle;
 mod cgbi;
@@ -18,6 +17,7 @@ mod options;
 pub mod own_certificate;
 mod package;
 pub mod remote;
+mod running;
 pub mod self_update;
 mod signer;
 mod stage;

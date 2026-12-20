@@ -61,6 +61,7 @@ pub(crate) async fn fetch_into(
         tag: release.tag.clone(),
         date: release.published.clone(),
         version,
+        in_use_since: None,
     }))
 }
 

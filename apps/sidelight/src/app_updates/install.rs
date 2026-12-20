@@ -1,5 +1,5 @@
-//! A waiting update put on its device: in reach, charging (unless Check Now), still there, the same team, then
-//! installed with no one asked anything.
+//! A waiting update put on its device: in reach, the app not in use (unless Check Now, or a day has passed), still
+//! there, the same team, then installed with no one asked anything.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -17,6 +17,8 @@ use crate::install::SignWith;
 
 /// A far device is tried through Tailscale at most this often.
 const FAR_GAP: Duration = Duration::from_secs(30 * 60);
+/// An app found in use is installed over only after this, so an app never closed still gets its update.
+pub(crate) const IN_USE_WAIT: chrono::TimeDelta = chrono::TimeDelta::hours(24);
 
 /// How a device was found.
 pub(crate) enum Found<H> {
@@ -106,7 +108,8 @@ pub(crate) trait Reach {
     async fn device(&self, app: &FollowedApp, size: u64) -> Found<Self::Hold>;
     /// The device ready to be asked anything: an Apple TV is reached over the network first.
     async fn ready(&self, device: Device) -> Result<Device, String>;
-    async fn charging(&self, device: &Device) -> Result<Option<bool>, String>;
+    /// Whether the app is in use on the device; `None` where that isn't asked (an Apple TV, this Mac).
+    async fn in_use(&self, device: &Device, id: &str) -> Result<Option<bool>, String>;
     async fn installed(&self, device: &Device, id: &str) -> Option<AppVersion>;
     fn now(&self, app: &FollowedApp, device: &Device) -> Now;
     async fn put_on(
@@ -153,15 +156,8 @@ pub(crate) async fn install_waiting_with<R: Reach>(
     let Ok(device) = reach.ready(device).await else {
         return Ok(Done::NotYet(Why::Reach));
     };
-    if !now_marked {
-        match reach.charging(&device).await {
-            Ok(Some(false)) => return Ok(Done::NotYet(Why::Charging)),
-            Err(e) => {
-                log::warn!("Couldn't read whether {} is charging: {e}", app.device_name);
-                return Ok(Done::NotYet(Why::ChargeUnknown));
-            }
-            Ok(_) => {}
-        }
+    if !now_marked && let Some(why) = still_in_use(reach, app, &device, list).await {
+        return Ok(Done::NotYet(why));
     }
     let Some(on_device) = reach.installed(&device, &app.installed_id).await else {
         log::info!(
@@ -297,6 +293,49 @@ pub(crate) async fn install_waiting_with<R: Reach>(
     Ok(Done::Updated)
 }
 
+/// Why the update waits for the app to close, if it does: it's in use, or the device doesn't say, and less than a
+/// day has passed since a look first found it so (saved, so a restart doesn't start the day again).
+async fn still_in_use<R: Reach>(
+    reach: &R,
+    app: &FollowedApp,
+    device: &Device,
+    list: &Path,
+) -> Option<Why> {
+    let why = match reach.in_use(device, &app.installed_id).await {
+        Ok(Some(true)) => Why::InUse,
+        Ok(_) => return None,
+        Err(e) => {
+            log::warn!(
+                "Couldn't read whether {} is in use on {}: {e}",
+                app.name,
+                app.device_name
+            );
+            Why::InUseUnknown
+        }
+    };
+    let now = chrono::Utc::now();
+    let since = app.waiting.as_ref()?.in_use_since;
+    let Some(since) = since else {
+        let id = app.id.clone();
+        let _ = AppUpdates::change(list, |l| {
+            let found = l.apps.iter_mut().find(|a| a.id == id);
+            if let Some(w) = found.and_then(|a| a.waiting.as_mut()) {
+                w.in_use_since = Some(now);
+            }
+        });
+        return Some(why);
+    };
+    if now - since < IN_USE_WAIT {
+        return Some(why);
+    }
+    log::info!(
+        "{} has been in use on {} for a day: updated anyway",
+        app.name,
+        app.device_name
+    );
+    None
+}
+
 /// The Apple ID an update signs with on a device that doesn't use a certificate: the one that installed the app,
 /// or the one in use for an app a certificate installed.
 fn signing_account<'s>(
@@ -374,8 +413,8 @@ impl Reach for Devices {
         }
     }
 
-    async fn charging(&self, device: &Device) -> Result<Option<bool>, String> {
-        device.charging().await.map_err(|e| e.to_string())
+    async fn in_use(&self, device: &Device, id: &str) -> Result<Option<bool>, String> {
+        device.app_in_use(id).await.map_err(|e| e.to_string())
     }
 
     async fn ready(&self, device: Device) -> Result<Device, String> {
@@ -504,7 +543,7 @@ mod tests {
 
     struct Fake {
         found: RefCell<Option<Found<()>>>,
-        charging: Result<Option<bool>, String>,
+        in_use: Result<Option<bool>, String>,
         installed: Option<AppVersion>,
         now: Now,
         put: Result<Put, Stopped>,
@@ -535,7 +574,7 @@ mod tests {
         fn default() -> Self {
             Self {
                 found: RefCell::new(Some(Found::Near(device()))),
-                charging: Ok(Some(true)),
+                in_use: Ok(Some(false)),
                 installed: Some(AppVersion {
                     short: "1.0".into(),
                     build: "1".into(),
@@ -575,9 +614,9 @@ mod tests {
             device.name = "ready".into();
             Ok(device)
         }
-        async fn charging(&self, device: &Device) -> Result<Option<bool>, String> {
+        async fn in_use(&self, device: &Device, _: &str) -> Result<Option<bool>, String> {
             self.seen.borrow_mut().push(device.name.clone());
-            self.charging.clone()
+            self.in_use.clone()
         }
         async fn installed(&self, device: &Device, _: &str) -> Option<AppVersion> {
             self.seen.borrow_mut().push(device.name.clone());
@@ -623,6 +662,7 @@ mod tests {
                 short: "1.1".into(),
                 build: "2".into(),
             },
+            in_use_since: None,
         });
         let list = dir.join("app_updates.json");
         let saved = app.clone();
@@ -648,11 +688,7 @@ mod tests {
         let fake = Fake::default();
         assert_eq!(go(&fake, &app, false, &list), Ok(Done::Updated));
         let seen = fake.seen.borrow();
-        assert_eq!(
-            seen.len(),
-            4,
-            "charging, still there, the team, the install"
-        );
+        assert_eq!(seen.len(), 4, "in use, still there, the team, the install");
         assert!(seen.iter().all(|name| name == "ready"), "{seen:?}");
     }
 
@@ -701,39 +737,73 @@ mod tests {
         assert_eq!(go(&fake, &app, false, &list), Ok(Done::Updated));
     }
 
+    fn in_use_since(list: &Path) -> Option<chrono::DateTime<chrono::Utc>> {
+        AppUpdates::load(list).apps[0]
+            .waiting
+            .as_ref()?
+            .in_use_since
+    }
+
+    /// Never installed over an app in use (installing closes it), nor when the device doesn't say; an Apple TV or
+    /// this Mac isn't asked.
     #[test]
-    fn only_while_charging() {
-        let (app, list, _) = waiting("charging");
+    fn never_over_an_app_in_use() {
+        for (in_use, why) in [
+            (Ok(Some(true)), Why::InUse),
+            (Err("os_trace_relay".to_string()), Why::InUseUnknown),
+        ] {
+            let (app, list, _) = waiting("open");
+            let fake = Fake {
+                in_use,
+                ..Default::default()
+            };
+            assert_eq!(go(&fake, &app, false, &list), Ok(Done::NotYet(why)));
+            assert_eq!(fake.puts.get(), 0);
+            assert!(
+                in_use_since(&list).is_some(),
+                "the day starts when first found"
+            );
+        }
+        let (app, list, _) = waiting("not-asked");
         let fake = Fake {
-            charging: Ok(Some(false)),
+            in_use: Ok(None),
             ..Default::default()
         };
-        assert_eq!(
-            go(&fake, &app, false, &list),
-            Ok(Done::NotYet(Why::Charging))
-        );
-        let fake = Fake {
-            charging: Err("lockdown".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            go(&fake, &app, false, &list),
-            Ok(Done::NotYet(Why::ChargeUnknown))
-        );
-        assert_eq!(fake.puts.get(), 0);
-        let fake = Fake {
-            charging: Ok(None),
-            ..Default::default()
-        }; // an Apple TV, this Mac
         assert_eq!(go(&fake, &app, false, &list), Ok(Done::Updated));
+        assert_eq!(fake.puts.get(), 1);
+    }
+
+    /// The day counts from the saved time, so a restart doesn't start it again; once it has passed, it installs.
+    #[test]
+    fn a_day_in_use_installs_anyway() {
+        let (mut app, list, _) = waiting("a-day");
+        let fake = Fake {
+            in_use: Ok(Some(true)),
+            ..Default::default()
+        };
+        assert_eq!(go(&fake, &app, false, &list), Ok(Done::NotYet(Why::InUse)));
+        let first = in_use_since(&list).unwrap();
+        app = AppUpdates::load(&list).apps.remove(0);
+        *fake.found.borrow_mut() = Some(Found::Near(device()));
+        assert_eq!(go(&fake, &app, false, &list), Ok(Done::NotYet(Why::InUse)));
+        assert_eq!(in_use_since(&list), Some(first), "kept, not started again");
+        let set_back = first - IN_USE_WAIT - chrono::TimeDelta::minutes(1);
+        AppUpdates::change(&list, |l| {
+            l.apps[0].waiting.as_mut().unwrap().in_use_since = Some(set_back)
+        })
+        .unwrap();
+        app = AppUpdates::load(&list).apps.remove(0);
+        *fake.found.borrow_mut() = Some(Found::Near(device()));
+        assert_eq!(go(&fake, &app, false, &list), Ok(Done::Updated));
+        assert_eq!(fake.puts.get(), 1);
     }
 
     #[test]
-    fn check_now_installs_when_in_reach_charging_or_not() {
-        for charging in [Ok(Some(false)), Err("lockdown".to_string())] {
+    fn check_now_installs_when_in_reach_in_use_or_not() {
+        for in_use in [Ok(Some(true)), Err("os_trace_relay".to_string())] {
             let (app, list, _) = waiting("now");
             let fake = Fake {
-                charging,
+                in_use,
                 ..Default::default()
             };
             assert_eq!(go(&fake, &app, true, &list), Ok(Done::Updated));

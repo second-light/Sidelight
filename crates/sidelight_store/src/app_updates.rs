@@ -40,6 +40,8 @@ pub struct Waiting {
     /// The release's day, year first.
     pub date: String,
     pub version: AppVersion,
+    /// When a look first found the app in use on its device: it's installed over it only a day after.
+    pub in_use_since: Option<DateTime<Utc>>,
 }
 
 /// One app on one device that updates from its GitHub page.
