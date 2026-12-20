@@ -153,8 +153,8 @@ fn read_entry(zip: &mut ZipArchive<fs::File>, name: &str) -> Result<Vec<u8>, Err
     Ok(bytes)
 }
 
-/// The app's icon as an ordinary PNG. Names come from the iPhone icons, then the iPad's, then the old
-/// top-level list; each is tried at 3x, 2x, 1x and plain, and the first file with anything in it is used.
+/// The app's widest icon as an ordinary PNG, from its iPhone, iPad and old lists of names (old ones end
+/// in ".png"), at every scale.
 fn icon(zip: &mut ZipArchive<fs::File>, app_folder: &str, info: &Dictionary) -> Option<Vec<u8>> {
     let strings = |list: Option<&Value>| {
         let list = list
@@ -187,12 +187,25 @@ fn icon(zip: &mut ZipArchive<fs::File>, app_folder: &str, info: &Dictionary) -> 
     }
 
     let candidates = names.iter().flat_map(|name| {
+        let name = name.strip_suffix(".png").unwrap_or(name);
         ["@3x.png", "@2x.png", "@1x.png", ".png"].map(|scale| format!("{app_folder}/{name}{scale}"))
     });
-    candidates
+    let found = candidates
         .filter_map(|path| read_entry(zip, &path).ok())
-        .find(|png| !png.is_empty())
-        .map(cgbi::normalize)
+        .filter(|png| !png.is_empty())
+        .map(cgbi::normalize);
+    found.fold(None, |best: Option<Vec<u8>>, png| match &best {
+        Some(kept) if png_width(kept) >= png_width(&png) => best,
+        _ => Some(png),
+    })
+}
+
+/// A PNG's width (0 without a header).
+fn png_width(png: &[u8]) -> u32 {
+    match (png.get(12..16), png.get(16..20)) {
+        (Some(b"IHDR"), Some(w)) => u32::from_be_bytes([w[0], w[1], w[2], w[3]]),
+        _ => 0,
+    }
 }
 
 /// Adds everything under `folder` to the zip, named from `root` with forward slashes, in the order the
