@@ -6,6 +6,7 @@ mod battery;
 mod blocked;
 mod bundle;
 mod cgbi;
+pub mod contents;
 mod device;
 pub mod device_service_setup;
 mod device_watch;

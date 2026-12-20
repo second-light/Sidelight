@@ -1,5 +1,7 @@
 //! Apps and Profiles, opened from Settings' This device: the device's details, its sideloaded apps and the
 //! provisioning profiles on it, with when each runs out.
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use iced::Alignment::{Center, End};
@@ -7,7 +9,7 @@ use iced::Length::{Fill, Shrink};
 use iced::widget::{Column, Row, button, column, container, row, text};
 use iced::{Color, Element};
 use rust_i18n::t;
-use sidelight_utils::Device;
+use sidelight_utils::{Device, contents};
 
 use super::parts::{gutter, headed, line, middle, page_list, setting, small, words};
 use crate::appearance::{self, HACK, INTER_MEDIUM, INTER_SEMIBOLD, Look, Symbol, style};
@@ -20,6 +22,8 @@ const DAY: u64 = 24 * 3600;
 const ICON: f32 = 32.0;
 /// Fewer days left than this, and the words are amber.
 const SOON: u64 = 2;
+/// How long a device gets to answer (one asleep on Wi-Fi never does).
+pub const WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -32,10 +36,22 @@ pub enum Tab {
 #[derive(Debug, Clone)]
 pub enum Message {
     Tab(Tab),
-    /// Renew an Auto Refresh app now, by its bundle ID.
+    /// Renew an Auto Refresh app now, by its kept copy's folder.
     Refresh(String),
     /// Remove every profile no app needs: run out, or replaced by a newer one for the same app.
     RemoveOld,
+    /// Read the device again.
+    Reload,
+    Read(Result<Read, String>),
+    Removed(Result<(), String>),
+}
+
+/// Everything the page shows, read from the device.
+#[derive(Debug, Clone)]
+pub struct Read {
+    about: About,
+    apps: Vec<App>,
+    profiles: Vec<Profile>,
 }
 
 /// What the device says about itself.
@@ -55,8 +71,8 @@ pub struct App {
     pub version: String,
     /// Installed by Sidelight.
     pub ours: bool,
-    /// On Auto Refresh's list, so Sidelight keeps a copy it can renew.
-    pub kept: bool,
+    /// Its kept copy's folder, when it's on Auto Refresh's list.
+    pub kept: Option<String>,
     /// When the newest profile for it runs out.
     pub ends: Option<SystemTime>,
     pub icon: Option<iced::widget::image::Handle>,
@@ -67,6 +83,7 @@ pub struct App {
 /// A provisioning profile on the device.
 #[derive(Debug, Clone)]
 pub struct Profile {
+    pub uuid: String,
     pub name: String,
     /// The name of the installed app it is for, when one is.
     pub app: Option<String>,
@@ -90,6 +107,12 @@ pub struct DeviceScreen {
     pub about: Option<About>,
     pub apps: Option<Vec<App>>,
     pub profiles: Option<Vec<Profile>>,
+    /// Why the device couldn't be read, or its profiles removed.
+    pub problem: Option<String>,
+    /// Profiles being removed.
+    pub removing: bool,
+    /// Kept apps sent to Refresh Now from here, by folder.
+    pub refreshing: Vec<String>,
 }
 
 impl DeviceScreen {
@@ -100,13 +123,39 @@ impl DeviceScreen {
             about: None,
             apps: None,
             profiles: None,
+            problem: None,
+            removing: false,
+            refreshing: Vec::new(),
         }
     }
 
     pub fn update(&mut self, message: Message) {
-        if let Message::Tab(tab) = message {
-            self.tab = tab;
+        match message {
+            Message::Tab(tab) => self.tab = tab,
+            Message::Refresh(folder) => self.refreshing.push(folder),
+            Message::RemoveOld => (self.removing, self.problem) = (true, None),
+            Message::Reload => self.problem = None,
+            Message::Read(Ok(read)) => {
+                self.about = Some(read.about);
+                self.apps = Some(read.apps);
+                self.profiles = Some(read.profiles);
+            }
+            Message::Read(Err(problem)) => self.problem = Some(problem),
+            Message::Removed(done) => {
+                self.removing = false;
+                self.problem = done.err();
+            }
         }
+    }
+
+    /// The profiles no app needs, by UUID.
+    pub fn old_profiles(&self) -> Vec<String> {
+        let now = SystemTime::now();
+        let profiles = self.profiles.iter().flatten();
+        profiles
+            .filter(|p| p.old(now))
+            .map(|p| p.uuid.clone())
+            .collect()
     }
 
     pub fn view(&self, look: Look) -> Element<'_, Message> {
@@ -116,12 +165,40 @@ impl DeviceScreen {
             Tab::Apps => self.apps(look, now),
             Tab::Profiles => self.profiles(look, now),
         };
-        let page = container(body).padding(iced::padding::bottom(8));
+        let mut page = Column::new().spacing(14);
+        if let Some(problem) = &self.problem {
+            page = page.push(self.trouble(look, problem));
+        }
+        let page = container(page.push(body)).padding(iced::padding::bottom(8));
         column![
             gutter(middle(tabs(look, self.tab))),
             page_list(look, SCROLL, middle(page), 1.0, handle())
         ]
         .spacing(14)
+        .into()
+    }
+
+    /// What went wrong, with Try Again.
+    fn trouble(&self, look: Look, problem: &str) -> Element<'_, Message> {
+        let said = t!(
+            "device_view_unreadable",
+            device = self.device.name,
+            error = problem
+        );
+        let again = small(
+            look,
+            t!("devsvc_try_again").into(),
+            None,
+            Some(Message::Reload),
+        );
+        let note = words(said, appearance::TEXT_HELP, look.red);
+        container(
+            row![container(note).width(Fill), again]
+                .spacing(12)
+                .align_y(Center),
+        )
+        .padding([10, 12])
+        .style(move |_| style::group(look))
         .into()
     }
 
@@ -220,14 +297,14 @@ impl DeviceScreen {
 
     fn apps(&self, look: Look, now: SystemTime) -> Element<'_, Message> {
         let Some(apps) = &self.apps else {
-            return reading(look);
+            return reading(look, &self.problem);
         };
         let mut sorted = Vec::from_iter(apps);
         // Run out first, then the soonest to run out.
         sorted.sort_by_key(|a| a.ends.unwrap_or(SystemTime::UNIX_EPOCH + Duration::MAX / 2));
         let rows = sorted
             .into_iter()
-            .map(|app| app_row(look, app, now))
+            .map(|app| app_row(look, app, now, &self.refreshing))
             .collect();
         let count = words(apps.len().to_string(), appearance::TEXT_HELP, look.dim);
         boxed(
@@ -240,7 +317,7 @@ impl DeviceScreen {
 
     fn profiles(&self, look: Look, now: SystemTime) -> Element<'_, Message> {
         let Some(profiles) = &self.profiles else {
-            return reading(look);
+            return reading(look, &self.problem);
         };
         let (mut old, mut used): (Vec<_>, Vec<_>) = profiles.iter().partition(|p| p.old(now));
         used.sort_by_key(|p| p.ends);
@@ -259,17 +336,9 @@ impl DeviceScreen {
                 look,
                 t!("device_view_remove_all").into(),
                 Some(Symbol::Minus),
-                Some(Message::RemoveOld),
+                (!self.removing).then_some(Message::RemoveOld),
             );
-            let note = container(words(
-                t!("device_view_old_help"),
-                appearance::TEXT_HELP,
-                look.dim,
-            ))
-            .padding([10, 12])
-            .width(Fill)
-            .into();
-            let rows = std::iter::once(note)
+            let rows = std::iter::once(note(look, t!("device_view_old_help").into()))
                 .chain(old.iter().map(|p| profile_row(look, p, now)))
                 .collect();
             page = page.push(boxed(
@@ -324,6 +393,9 @@ fn boxed<'a>(
     rows: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let mut body = Column::new();
+    if rows.is_empty() {
+        body = body.push(note(look, t!("device_view_none").into()));
+    }
     for (i, part) in rows.into_iter().enumerate() {
         if i > 0 {
             body = body.push(line(look));
@@ -333,7 +405,19 @@ fn boxed<'a>(
     headed(look, title, control, false, body)
 }
 
-fn reading(look: Look) -> Element<'static, Message> {
+/// A dim line across a group.
+fn note(look: Look, said: String) -> Element<'static, Message> {
+    container(words(said, appearance::TEXT_HELP, look.dim))
+        .padding([10, 12])
+        .width(Fill)
+        .into()
+}
+
+/// Still reading (nothing, once reading failed: the trouble above says so).
+fn reading(look: Look, problem: &Option<String>) -> Element<'static, Message> {
+    if problem.is_some() {
+        return Column::new().into();
+    }
     container(words(
         t!("utilities_loading"),
         appearance::TEXT_HELP,
@@ -401,7 +485,12 @@ fn left_words(ends: SystemTime, now: SystemTime, look: Look) -> (String, Color) 
 
 /// Its name (and Sidelight's mark), bundle ID and version; on the right, how long it has and, for an Auto
 /// Refresh app, Refresh.
-fn app_row<'a>(look: Look, app: &'a App, now: SystemTime) -> Element<'a, Message> {
+fn app_row<'a>(
+    look: Look,
+    app: &'a App,
+    now: SystemTime,
+    refreshing: &[String],
+) -> Element<'a, Message> {
     let mut name = Row::new()
         .push(words(app.name.clone(), appearance::TEXT, look.text))
         .spacing(7)
@@ -428,12 +517,13 @@ fn app_row<'a>(look: Look, app: &'a App, now: SystemTime) -> Element<'a, Message
         let (said, ink) = left_words(ends, now, look);
         parts = parts.push(words(said, appearance::TEXT_HELP, ink));
     }
-    if app.kept {
+    if let Some(folder) = &app.kept {
+        let sent = refreshing.contains(folder);
         parts = parts.push(small(
             look,
             t!("device_view_refresh").into(),
             Some(Symbol::Refresh),
-            Some(Message::Refresh(app.bundle_id.clone())),
+            (!sent).then(|| Message::Refresh(folder.clone())),
         ));
     }
     container(parts).padding([8, 12]).into()
@@ -442,7 +532,14 @@ fn app_row<'a>(look: Look, app: &'a App, now: SystemTime) -> Element<'a, Message
 /// Its name, app ID and team; on the right, the date it runs out and how long that is, or Replaced.
 fn profile_row<'a>(look: Look, profile: &'a Profile, now: SystemTime) -> Element<'a, Message> {
     let below = format!("{} · {}", profile.app_id, profile.team);
-    let title = profile.app.clone().unwrap_or_else(|| profile.name.clone());
+    // Without its app, its own name, less the App ID shown below ("iOS Team Provisioning Profile: com.example").
+    let title = profile.app.clone().unwrap_or_else(|| {
+        let name = profile.name.strip_suffix(&profile.app_id);
+        let name = name
+            .map(|n| n.trim_end_matches([':', ' ']))
+            .filter(|n| !n.is_empty());
+        name.unwrap_or(&profile.name).to_owned()
+    });
     let names = column![
         words(title, appearance::TEXT, look.text),
         words(below, appearance::TEXT_HELP, look.dim)
@@ -485,7 +582,7 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
         bundle_id: id.into(),
         version: version.into(),
         ours,
-        kept,
+        kept: kept.then(|| name.to_owned()),
         ends: Some(at(days)),
         // `SIDELIGHT_PREVIEW_ICONS`: a folder of made-up icons, each named as the app, lower case, no spaces.
         addons_removed: 0,
@@ -542,6 +639,7 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
     apps[0].addons_removed = 2;
     apps[1].addons_removed = 1;
     let profile = |id: &str, days: i64, replaced: bool| Profile {
+        uuid: format!("{id}{days}"),
         name: format!("iOS Team Provisioning Profile: {id}"),
         app: apps
             .iter()
@@ -557,6 +655,7 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
         profile("com.example.tunebox.A1B2C3D4E5", 6, false),
         profile("com.example.starmaps.A1B2C3D4E5", 1, false),
         Profile {
+            uuid: "retronotes".into(),
             name: "Retro Notes Development".into(),
             app: Some("Retro Notes".into()),
             app_id: "com.example.retronotes".into(),
@@ -594,11 +693,74 @@ pub fn preview(device: Device, tab: Tab) -> DeviceScreen {
             developer_mode: Some(true),
         },
     };
-    DeviceScreen {
-        device,
-        tab,
-        about: Some(about),
-        apps: Some(apps),
-        profiles: Some(profiles),
-    }
+    let mut page = DeviceScreen::new(device);
+    page.update(Message::Read(Ok(Read {
+        about,
+        apps,
+        profiles,
+    })));
+    page.tab = tab;
+    page
+}
+
+/// Reads what the page shows from `device` (an Apple TV already reached): its apps marked as Sidelight's when
+/// `records` holds their install record, with their kept copy's folder from `kept` (by bundle ID).
+pub async fn read(
+    device: &Device,
+    kept: HashMap<String, String>,
+    records: &Path,
+) -> Result<Read, String> {
+    let found = tokio::time::timeout(WAIT, device.contents()).await;
+    let found = found
+        .map_err(|_| t!("device_view_no_answer").to_string())?
+        .map_err(|e| super::plain_error::notice_error(&e.to_string()))?;
+    let now = SystemTime::now();
+    let ours = |id: &str| {
+        records
+            .join(&device.udid)
+            .join(format!("{id}.txt"))
+            .exists()
+    };
+    let apps: Vec<App> = found
+        .apps
+        .into_iter()
+        .map(|app| App {
+            ours: ours(&app.bundle_id),
+            kept: kept.get(&app.bundle_id).cloned(),
+            ends: contents::runs_out(&found.profiles, &app.bundle_id),
+            icon: app
+                .icon
+                .and_then(|png| super::package::icon_handle_from_bytes(&png)),
+            addons_removed: 0,
+            name: app.name,
+            bundle_id: app.bundle_id,
+            version: app.version,
+        })
+        .collect();
+    let profiles = found
+        .profiles
+        .iter()
+        .map(|p| Profile {
+            uuid: p.uuid.clone(),
+            name: p.name.clone(),
+            app: apps
+                .iter()
+                .find(|a| a.bundle_id == p.app_id)
+                .map(|a| a.name.clone()),
+            app_id: p.app_id.clone(),
+            team: p.team.clone(),
+            ends: p.expires,
+            replaced: p.old(&found.profiles, now) && p.expires > now,
+        })
+        .collect();
+    let about = About {
+        model: found.model.unwrap_or_default(),
+        system: found.system.unwrap_or_default(),
+        developer_mode: found.developer_mode,
+    };
+    Ok(Read {
+        about,
+        apps,
+        profiles,
+    })
 }

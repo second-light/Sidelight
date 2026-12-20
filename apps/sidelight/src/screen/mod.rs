@@ -163,6 +163,13 @@ fn test_commands(path: &String) -> futures::channel::mpsc::UnboundedReceiver<Mes
                         None => continue,
                     },
                     "settings" => Message::OpenSettings,
+                    "apps" => Message::Settings(settings::Message::OpenApps),
+                    "tab" => Message::DeviceView(device_view::Message::Tab(match rest {
+                        "apps" => device_view::Tab::Apps,
+                        "profiles" => device_view::Tab::Profiles,
+                        _ => device_view::Tab::Info,
+                    })),
+                    "remove-old" => Message::DeviceView(device_view::Message::RemoveOld),
                     "on" => Message::Settings(settings::Message::ToggleRemote(true)),
                     "off" => Message::Settings(settings::Message::ToggleRemote(false)),
                     "check" => Message::Settings(settings::Message::CheckNow),
@@ -793,7 +800,8 @@ impl Sidelight {
             }
             Message::Back => {
                 self.back();
-                Task::none()
+                // Settings, under Apps and Profiles, catches up with a device chosen there.
+                self.settings_device_changed()
             }
             Message::TabPressed { shift: true } => focus_previous(),
             Message::TabPressed { shift: false } => focus_next(),
@@ -988,7 +996,10 @@ impl Sidelight {
                 }
                 Task::none()
             }
-            Message::TestScrollEnd => iced::widget::operation::snap_to_end(settings::SCROLL),
+            Message::TestScrollEnd => iced::widget::operation::snap_to_end(match self.screen {
+                Screen::Device(_) => device_view::SCROLL,
+                _ => settings::SCROLL,
+            }),
             Message::TestSignIn(step) => match (step, self.login_windows.keys().next().copied()) {
                 (None, _) => self.open_login(None),
                 (Some(step), Some(id)) => self.sign_in(id, step),
@@ -1099,20 +1110,71 @@ impl Sidelight {
         let Some(device) = self.selected_device.clone() else {
             return Task::none();
         };
-        let page = match preview::board() {
-            Some(_) => device_view::preview(device, Default::default()),
-            None => device_view::DeviceScreen::new(device),
+        let (page, reading) = match preview::board() {
+            Some(_) => (
+                device_view::preview(device, Default::default()),
+                Task::none(),
+            ),
+            None => (
+                device_view::DeviceScreen::new(device.clone()),
+                self.read_device(device),
+            ),
         };
         let left = std::mem::replace(&mut self.screen, Screen::Device(page));
         self.before_device = Some(Box::new(left));
-        Task::none()
+        reading
+    }
+
+    /// Reads Apps and Profiles' details from `device`, reaching an Apple TV first.
+    fn read_device(&self, device: Device) -> Task<Message> {
+        use crate::background::{Threads, task};
+        let phone = self
+            .store
+            .as_ref()
+            .and_then(|s| s.get_refresh_device(&device.udid));
+        let kept = phone.iter().flat_map(|p| &p.apps).filter_map(|kept| {
+            let folder = kept.path.to_string_lossy().into_owned();
+            Some((kept.bundle_id.clone()?, folder))
+        });
+        let kept = kept.collect();
+        task(
+            Threads::One,
+            move || async move {
+                let device = crate::install::reach_apple_tv(&device).await?;
+                let records = crate::defaults::get_update_records_path();
+                device_view::read(&device, kept, &records).await
+            },
+            |read| Message::DeviceView(device_view::Message::Read(read)),
+        )
     }
 
     fn on_device_view(&mut self, message: device_view::Message) -> Task<Message> {
-        if let Screen::Device(page) = &mut self.screen {
-            page.update(message);
+        use crate::background::{Threads, task};
+        let Screen::Device(page) = &mut self.screen else {
+            return Task::none();
+        };
+        let (device, old) = (page.device.clone(), page.old_profiles());
+        page.update(message.clone());
+        match message {
+            device_view::Message::Reload | device_view::Message::Removed(Ok(())) => {
+                self.read_device(device)
+            }
+            device_view::Message::Refresh(folder) => self.refresh_now(device.udid, folder),
+            device_view::Message::RemoveOld => task(
+                Threads::One,
+                move || async move {
+                    let device = crate::install::reach_apple_tv(&device).await?;
+                    let removing = device.remove_profiles(&old);
+                    match tokio::time::timeout(device_view::WAIT, removing).await {
+                        Ok(Ok(_)) => Ok(()),
+                        Ok(Err(e)) => Err(plain_error::notice_error(&e.to_string())),
+                        Err(_) => Err(t!("device_view_no_answer").to_string()),
+                    }
+                },
+                |done| Message::DeviceView(device_view::Message::Removed(done)),
+            ),
+            _ => Task::none(),
         }
-        Task::none()
     }
 
     /// Back: from Settings to where it was opened, from an install's progress to its install page, else home.
@@ -1805,6 +1867,22 @@ impl Sidelight {
             Screen::Settings(screen) => screen
                 .device_changed(self.selected_device.clone())
                 .map(Message::Settings),
+            // Apps and Profiles follows the device menu: the new one is read; with this Mac or none, Settings shows.
+            Screen::Device(page) => match self.selected_device.clone() {
+                Some(device) if device.is_mac => {
+                    self.back();
+                    self.settings_device_changed()
+                }
+                Some(device) if device.udid != page.device.udid => {
+                    *page = device_view::DeviceScreen::new(device.clone());
+                    self.read_device(device)
+                }
+                Some(_) => Task::none(),
+                None => {
+                    self.back();
+                    self.settings_device_changed()
+                }
+            },
             _ => Task::none(),
         }
     }
