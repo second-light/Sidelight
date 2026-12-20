@@ -146,13 +146,22 @@ mod tests {
             std::env::var("SIDELIGHT_PROBE_APP").unwrap(),
         );
         let usbmuxd = crate::device::usbmuxd().connect(0).await;
+        let mut device = None;
         for found in usbmuxd.unwrap().get_devices().await.unwrap() {
-            let device = Device::new(found).await;
-            if device.name == only || device.udid == only {
-                let started = std::time::Instant::now();
-                let used = device.app_in_use(&id).await;
-                println!("{id}: {used:?} in {:?}", started.elapsed());
+            let found = Device::new(found).await;
+            if found.name == only || found.udid == only {
+                device = Some(found);
             }
         }
+        // On Windows Apple's service doesn't list a phone on Wi-Fi: reach it by UDID the app's own way
+        #[cfg(any(windows, target_os = "linux"))]
+        let device = match device {
+            Some(device) => Some(device),
+            None => crate::wifi::on_wifi_named(&only).await,
+        };
+        let device = device.expect("no device by that name or UDID");
+        let started = std::time::Instant::now();
+        let used = device.app_in_use(&id).await;
+        println!("{id}: {used:?} in {:?}", started.elapsed());
     }
 }
