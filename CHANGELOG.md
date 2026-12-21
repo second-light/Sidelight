@@ -11,7 +11,8 @@ Newest first. Most entries link to the document that explains how the change wor
 
 ### Changed
 - **The Settings button is bigger**, filling the main page's top right corner.
-- **Everything is bigger.** Text, buttons and rows throughout the app are 15% larger, in the same size window.
+- **Everything is bigger, and grows with the window.** The window opens bigger, with text, buttons and rows 15% larger,
+  and they keep growing as you make it larger or full screen. On a small screen it shrinks to fit.
 - **The main page is easier to see**: a bigger circle, words and buttons in the drop area, sitting a little lower.
 
 ## [1.3.0] - 2026-12-20
