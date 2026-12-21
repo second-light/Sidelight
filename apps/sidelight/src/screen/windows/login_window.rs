@@ -214,7 +214,7 @@ impl LoginWindow {
                 self.asked_ahead = None;
             }
             Message::BodySized(body) => {
-                let full = page_height(body.height, !cfg!(target_os = "macos"));
+                let full = page_height(body.height);
                 if full != self.full {
                     self.full = full;
                     return self.measure();
@@ -598,11 +598,10 @@ fn sized<'a, R: iced::advanced::Renderer + 'a>(
         .into()
 }
 
-/// The words, gaps, buttons and padding, and on Windows and Linux the half pixel lost to the nearest whole one.
-fn page_height(body: f32, whole_pixels: bool) -> f32 {
-    let lost = if whole_pixels { 0.5 / SCALE } else { 0.0 };
+/// The words, gaps, buttons and padding, and half of the whole pixel or point a window is rounded to.
+fn page_height(body: f32) -> f32 {
     let page = (TOP + body + 2.0 * 12.0 + appearance::MAIN_H + BOTTOM).ceil();
-    page.max(HEIGHT) + lost
+    page.max(HEIGHT) + 0.5 / SCALE
 }
 
 /// For a page `was` high now and needing `full`: the window's height, and how far up it has to go.
@@ -629,8 +628,8 @@ fn fitted(was: f32, full: f32, room: Option<Room>, screen: Option<f32>) -> (f32,
 #[cfg(test)]
 mod tests {
     use super::{
-        FRAME, GAP, GsaAccount, HEIGHT, LoginWindow, Message, PANEL, Room, SCALE, fitted,
-        page_height,
+        BOTTOM, FRAME, GAP, GsaAccount, HEIGHT, LoginWindow, Message, PANEL, Room, SCALE, TOP,
+        fitted, page_height,
     };
 
     fn room(above: f32, below: f32) -> Option<Room> {
@@ -678,14 +677,15 @@ mod tests {
         }
     }
 
-    /// Given the nearest whole pixels, never less than the words need.
+    /// Rounded to whole pixels, never less than the words need.
     #[test]
     fn the_words_fit_in_whole_pixels() {
         for body in (0..400).map(|tenths| 300.0 + tenths as f32 / 10.0) {
-            let needed = page_height(body, false);
+            let needed = (TOP + body + 2.0 * 12.0 + crate::appearance::MAIN_H + BOTTOM).ceil();
+            let needed = needed.max(HEIGHT);
             for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
                 let pixels = SCALE * scale;
-                let given = (page_height(body, true) * pixels).round() / pixels;
+                let given = (page_height(body) * pixels).round() / pixels;
                 assert!(given >= needed, "{body} at {scale}: {given} for {needed}");
             }
         }
