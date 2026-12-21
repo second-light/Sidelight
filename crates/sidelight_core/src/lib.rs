@@ -125,11 +125,12 @@ impl Error {
         matches!(self, Error::AuthSrpWithMessage(ACCOUNT_LOCKED, _))
     }
 
-    /// A fault that may soon be over (`Plist`: a web page came), not Apple's decision.
+    /// A fault that may soon be over (a 5xx, a web page, a dropped connection), not Apple's decision.
     fn passing(&self) -> bool {
         match self {
             Error::GeneralHttpError { status, .. } => *status >= 500,
-            Error::SignInRefused(_) | Error::Plist(_) => true,
+            Error::SignInRefused(why) => why.starts_with("HTTP 5") || !why.starts_with("HTTP"),
+            Error::Plist(_) => true,
             Error::Reqwest(e) => !e.is_timeout(),
             _ => false,
         }

@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use sidelight_core::auth::Account;
 use sidelight_core::{Error, results};
 
 use crate::{GsaAccount, RefreshDevice, RemoteLink};
@@ -77,13 +77,24 @@ pub struct WindowPlace {
     pub pixels: Option<[i32; 4]>,
 }
 
-/// A sign-in's last step in the result log beside `file`.
-fn log_saved(file: &Path, saved: &Result<(), Error>) {
-    let outcome = saved
-        .as_ref()
-        .map_or_else(results::outcome, |_| "ok".into());
-    let dir = file.parent().unwrap_or(Path::new(""));
-    results::record(dir, "save account", None, &outcome);
+/// Puts a new file in place of the old, so a save cut short leaves the old one. It keeps the old one's permissions
+/// (copied first), and a link stays a link.
+fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let file = std::fs::canonicalize(file).unwrap_or_else(|_| file.into());
+    let new = file.with_extension(format!("{}.new", std::process::id()));
+    let copied = match file.exists() {
+        true => std::fs::copy(&file, &new).map(|_| ()),
+        false => Ok(()),
+    };
+    let written = copied
+        .and_then(|()| std::fs::write(&new, text))
+        .and_then(|()| std::fs::rename(&new, &file));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    written
 }
 
 fn switched_on() -> bool {
@@ -159,13 +170,7 @@ impl AccountStore {
 
     /// Writes the file (pretty JSON, no line break at the end), making its folder first if need be.
     async fn save(&self) -> Result<(), Error> {
-        if let Some(file) = &self.path {
-            if let Some(folder) = file.parent() {
-                tokio::fs::create_dir_all(folder).await?;
-            }
-            tokio::fs::write(file, serde_json::to_string_pretty(self)?).await?;
-        }
-        Ok(())
+        self.save_sync()
     }
 
     /// `save` for code off the tokio runtime.
@@ -174,7 +179,7 @@ impl AccountStore {
             if let Some(folder) = file.parent() {
                 std::fs::create_dir_all(folder)?;
             }
-            std::fs::write(file, serde_json::to_string_pretty(self)?)?;
+            write_whole(file, &serde_json::to_string_pretty(self)?)?;
         }
         Ok(())
     }
@@ -209,22 +214,11 @@ impl AccountStore {
     pub fn save_sign_in(path: &Path, account: GsaAccount) -> Result<(), Error> {
         let store = Self::load_sync(&Some(path.into()));
         let saved = store.and_then(|mut store| store.accounts_add_sync(account));
-        log_saved(path, &saved);
-        saved
-    }
-
-    /// Makes a fresh sign-in a saved account (`account_from_session`) and puts it in use.
-    pub async fn accounts_add_from_session(
-        &mut self,
-        email: String,
-        account: Account,
-    ) -> Result<(), Error> {
-        let account = crate::account_from_session(email, account).await?;
-        self.put_in_use(account);
-        let saved = self.save().await;
-        if let Some(file) = &self.path {
-            log_saved(file, &saved);
-        }
+        let outcome = saved
+            .as_ref()
+            .map_or_else(results::outcome, |_| "ok".into());
+        let dir = path.parent().unwrap_or(Path::new(""));
+        results::record(dir, "save account", None, &outcome);
         saved
     }
 
@@ -703,6 +697,34 @@ mod tests {
         std::fs::remove_file(&path).ok();
         assert!(loaded.get_refresh_device("U1").unwrap().apps[0].resign_owed);
         assert!(!loaded.get_refresh_device("U2").unwrap().apps[0].resign_owed);
+    }
+
+    /// A save cut short mustn't cost the accounts: a whole new file takes the old one's place, as private as it was.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_replaces_the_file_whole() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+        let dir = std::env::temp_dir().join(format!("sidelight-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (real, link) = (dir.join("real.json"), dir.join("accounts.json"));
+        std::fs::write(&real, "{\"selected_account\":null,\"accounts\":{}}").unwrap();
+        let mode =
+            |mode| std::fs::set_permissions(&real, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o600);
+        symlink(&real, &link).unwrap();
+        // Held open, so the new file can't be given the same number
+        let held = std::fs::File::open(&real).unwrap();
+        let store = AccountStore::load_sync(&Some(link.clone())).unwrap();
+        store.save_sync().unwrap();
+        let after = std::fs::metadata(&real).unwrap();
+        assert_ne!(after.ino(), held.metadata().unwrap().ino());
+        assert_eq!(after.permissions().mode() & 0o777, 0o600);
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        // One that mustn't be written stays as it is, and nothing is left behind
+        mode(0o400);
+        assert!(store.save_sync().is_err());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// Issue 87: an account that can't be saved says so, and either way the result log has a line, codes only.

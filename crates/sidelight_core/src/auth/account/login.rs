@@ -218,6 +218,9 @@ impl Account {
             Error::GeneralHttpError { status, .. } => {
                 Error::RefusedAfterCode(format!("HTTP {status}"))
             }
+            Error::Reqwest(_) | Error::Plist(_) | Error::Parse => {
+                Error::RefusedAfterCode(results::outcome(&e))
+            }
             e => e,
         })
     }

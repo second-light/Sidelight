@@ -22,7 +22,8 @@ Newest first. Most entries link to the document that explains how the change wor
   password or code, Sidelight tries again instead of losing the sign-in. If it still can't add the account, the
   sign-in window says why, and `results.log` has a line for every step.
   ([sign-in.md](docs/sign-in.md#after-the-sign-in))
-- **Reset Anisette Data shows that it worked.**
+- **Reset Anisette Data shows whether it worked.**
+- **A save cut short no longer costs your accounts.** `accounts.json` is replaced whole instead of written over.
 - **Titles, headings and buttons on Windows use Sidelight's own font.** They were drawn in one of Windows' fonts, so
   they didn't match the rest of the window, the Mac or Linux.
 

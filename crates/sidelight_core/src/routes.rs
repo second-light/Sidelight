@@ -119,13 +119,22 @@ pub fn reset(dir: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         removed => removed,
     };
-    gone(fs::remove_file(dir.join("state.plist")))?;
-    gone(fs::remove_dir_all(dir.join("anisette")))?;
-    if dir.join(FILE).exists() {
-        Routes::remember(dir, &Routes::default().active())?;
-    }
-    results::record(dir, "anisette reset", None, "in Settings");
-    Ok(())
+    let steps = [
+        gone(fs::remove_file(dir.join("state.plist"))),
+        gone(fs::remove_dir_all(dir.join("anisette"))),
+        match dir.join(FILE).exists() {
+            true => Routes::remember(dir, &Routes::default().active()),
+            false => Ok(()),
+        },
+    ];
+    // Each is tried, whatever came of the others
+    let done: io::Result<()> = steps.into_iter().collect();
+    let outcome = match &done {
+        Ok(()) => "in Settings".into(),
+        Err(e) => format!("in Settings, file error, {}", e.kind()),
+    };
+    results::record(dir, "anisette reset", None, &outcome);
+    done
 }
 
 /// One route's machine identity goes, so the next sign-in through it makes a new one: done by the sign-in itself when
@@ -229,10 +238,16 @@ mod tests {
         // Nothing left to reset is no failure; what can't be removed is
         reset(&dir).unwrap();
         fs::create_dir_all(dir.join("state.plist")).unwrap();
+        fs::create_dir_all(dir.join("anisette/host")).unwrap();
         assert!(reset(&dir).is_err());
+        assert!(
+            !dir.join("anisette").exists(),
+            "one failure stopped the rest"
+        );
         fs::remove_dir(dir.join("state.plist")).unwrap();
         let log = fs::read_to_string(dir.join("results.log")).unwrap();
-        assert_eq!(log.matches("in Settings").count(), 2);
+        assert_eq!(log.matches(r#""in Settings""#).count(), 2);
+        assert_eq!(log.matches(r#""in Settings, file error, "#).count(), 1);
         assert!(!dir.join("state.plist").exists() && !dir.join("anisette").exists());
         assert_eq!(Routes::load(&dir).active(), Routes::default().active());
         let _ = fs::remove_dir_all(dir);

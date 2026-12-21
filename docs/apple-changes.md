@@ -148,7 +148,7 @@ Every sign-in step and developer-service call adds one JSON line to `results.log
 - `step`: `anisette` (a route's server failing during a sign-in, or while its data is fetched again for the developer
   service), `anisette reset` (a sign-in giving its route a new
   identity, with the reason as its outcome: `apple -22410`, `apple -45061` or `asked again after 2 codes`; or the
-  Settings button: `in Settings`), `password step`, `sign-in` (the sign-in's outcome at Apple), then what makes it an
+  Settings button: `in Settings`, then why if part of it failed), `password step`, `sign-in` (the sign-in's outcome at Apple), then what makes it an
   account: `app token` (one line for each try), `listTeams` and `save account`; or a developer-service endpoint's name
   (`ios/downloadTeamProvisioningProfile`, `bundleIds`).
 - `server` and `mac`: the route, on `anisette`, `anisette reset` (not the button's), `password step` and `app token`

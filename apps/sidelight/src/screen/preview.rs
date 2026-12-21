@@ -474,9 +474,10 @@ impl Sidelight {
                         Ok("after-code") => {
                             sign_in_error(&Error::RefusedAfterCode("HTTP 503".into()))
                         }
-                        Ok("not-finished") => {
-                            after_sign_in_error(&Error::AuthSrpWithMessage(-22410, String::new()))
-                        }
+                        Ok("not-finished") => after_sign_in_error(&Error::AuthSrpWithMessage(
+                            -22410,
+                            "This action could not be completed. Try again.".into(),
+                        )),
                         Ok("not-saved") => {
                             not_saved(&Error::Io(std::io::ErrorKind::PermissionDenied.into()))
                         }

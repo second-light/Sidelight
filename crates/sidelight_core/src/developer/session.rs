@@ -8,6 +8,7 @@ use plist::{Dictionary, Value};
 use reqwest::header::{
     ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT,
 };
+use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -97,11 +98,11 @@ impl DeveloperSession {
     }
 
     /// A plist request, `body` with a request ID added. A reply whose result code isn't 0 is Apple's error.
-    pub(super) async fn qh_send_request(
+    pub(super) async fn qh_send_request<T: DeserializeOwned>(
         &self,
         url: &str,
         mut body: Dictionary,
-    ) -> Result<Dictionary, Error> {
+    ) -> Result<T, Error> {
         let result = async {
             let plist = HeaderValue::from_static("text/x-xml-plist");
             let mut headers =
@@ -126,9 +127,10 @@ impl DeveloperSession {
             let reply: Dictionary = plist::from_bytes(&reply.bytes().await?)?;
             log::debug!("QH Response from {url}: {reply:?}");
 
-            let meta: QHResponseMeta = plist::from_value(&Value::Dictionary(reply.clone()))?;
+            let reply = Value::Dictionary(reply);
+            let meta: QHResponseMeta = plist::from_value(&reply)?;
             match meta.result_code.as_signed().unwrap_or(0) {
-                0 => Ok(reply),
+                0 => Ok(plist::from_value(&reply)?),
                 _ => Err(meta.to_error(url.into())),
             }
         }
@@ -138,12 +140,12 @@ impl DeveloperSession {
     }
 
     /// A JSON request. A reply listing errors is Apple's error (the first of them).
-    pub(super) async fn v1_send_request(
+    pub(super) async fn v1_send_request<T: DeserializeOwned>(
         &self,
         url: &str,
         body: serde_json::Value,
         method: Method,
-    ) -> Result<serde_json::Value, Error> {
+    ) -> Result<T, Error> {
         let result = async {
             let mut headers = HeaderMap::from_iter([
                 (
@@ -184,7 +186,7 @@ impl DeveloperSession {
                 .map(|answer| answer.errors);
             match errors.as_deref() {
                 Ok([first, ..]) => Err(first.to_error(url.into())),
-                _ => Ok(reply),
+                _ => Ok(serde_json::from_value(reply)?),
             }
         }
         .await;

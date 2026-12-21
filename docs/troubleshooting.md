@@ -168,14 +168,15 @@ The line under it says why:
 - What to do: try again later, and check for a newer Sidelight ([apple-changes.md](apple-changes.md)).
 
 ### "Apple accepted the code, then refused the sign-in (...)."
-- Cause: Apple's sign-in service failed just after the code, three times in a row. Other servers aren't tried, as the
-  code belongs to this one.
+- Cause: Apple's sign-in service failed just after the code, three times in a row, or turned the sign-in away (HTTP
+  429: too many requests). Other servers aren't tried, as the code belongs to this one.
 - What to do: try again in a few minutes. Apple may not ask for another code.
 
 ### "Apple accepted the sign-in, but the next step failed (...), so the account wasn't added."
 - Cause: Apple took the password and code, then didn't give the token or the team list Sidelight needs. The
   reason is in the brackets, and in `results.log` (`app token`, `listTeams`).
-- What to do: try again in a few minutes. If it keeps failing, report it with the last lines of `results.log`
+- What to do: if Apple's words in the brackets ask for something, such as accepting an agreement, do that first. Then
+  try again in a few minutes. If it keeps failing, report it with the last lines of `results.log`
   ([apple-changes.md](apple-changes.md), "The result log"); it holds no email, password or token.
 
 ### "Apple accepted the sign-in, but Sidelight couldn't save the account (...)."

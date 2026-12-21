@@ -113,7 +113,7 @@ phone numbers, and `error`, the reason the code is asked for again. The app show
 | Apple accepts a code but asks for a new one | asks again: "Apple accepted the code but asked for a new one. Type the next code it sends." |
 | The same happens after a second accepted code | resets that route's anisette data once (below) and asks for a new code: more codes alone won't change Apple's view of the computer |
 | It happens again after that reset | ends: "... even with new Anisette data. Try again later." |
-| Apple accepts the code, then the sign-in after it meets a server error, a web page or a dropped connection | tries twice more, 1 and 3 seconds apart; then ends: "Apple accepted the code, then refused the sign-in (HTTP 503). Try again in a few minutes." (`Error::RefusedAfterCode`). It never moves to another route, as the code belongs to this one's identity |
+| Apple accepts the code, then the sign-in after it meets a server error, a web page or a dropped connection | tries twice more, 1 and 3 seconds apart; then ends: "Apple accepted the code, then refused the sign-in (HTTP 503). Try again in a few minutes." (`Error::RefusedAfterCode`; the brackets may also say "a web page", "not readable" or "no connection"). Any other HTTP status, such as 429, is Apple's decision and ends it at once. It never moves to another route, as the code belongs to this one's identity |
 | The user presses Cancel | ends |
 
 ### After the sign-in
@@ -122,7 +122,7 @@ An accepted sign-in becomes an account in three more steps, each with its line i
 (`DeveloperSession::using_account`), the team list (`account_from_session`) and the settings file
 (`AccountStore::save_sign_in`). The token and the teams are tried twice more after a passing fault
 (`asked_again` in `lib.rs`), so one bad answer doesn't lose the sign-in and its code. Anything else returns the
-window to its first screen with the reason; it closes only once the account is saved.
+window to its first screen with the reason, Apple's own words beside its code; it closes only once the account is saved.
 
 `LoginFailed` always returns the window to the first screen, where Next starts a new sign-in, so an error never leaves
 the code screen open with nothing waiting for its input.

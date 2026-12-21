@@ -75,6 +75,10 @@ fn plain(e: anyhow::Error, apple_id_signed: bool) -> anyhow::Error {
     }
 }
 
+pub fn accounts_file() -> PathBuf {
+    data_folder().join("accounts.json")
+}
+
 /// Sidelight's data folder, made if it isn't there: `%APPDATA%` on Windows, else `$XDG_CONFIG_HOME` or `~/.config`.
 /// Impactor's folder stands in until Sidelight's first launch has moved it.
 pub fn data_folder() -> PathBuf {
@@ -102,7 +106,7 @@ pub fn anisette() -> AnisetteConfiguration {
 }
 
 pub async fn saved_accounts() -> Result<AccountStore> {
-    Ok(AccountStore::load(&Some(data_folder().join("accounts.json"))).await?)
+    Ok(AccountStore::load(&Some(accounts_file())).await?)
 }
 
 /// The developer services of the account in use, through its saved token (no password asked).

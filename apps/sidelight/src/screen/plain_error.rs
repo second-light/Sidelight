@@ -1,6 +1,7 @@
 //! Apple's own error words, in plain words where Sidelight knows what they mean.
 use rust_i18n::t;
 use sidelight_core::auth::Said;
+use sidelight_core::results;
 
 /// What the failed screen shows: its title, the words in the box, and any apps it names (bundle IDs).
 #[derive(Debug, Clone, PartialEq)]
@@ -160,26 +161,37 @@ pub fn sign_in_error(e: &sidelight_core::Error) -> String {
     }
 }
 
-/// Why no account came of a sign-in Apple accepted: its next steps (Xcode's token, the teams) failed.
+/// Why no account came of a sign-in Apple accepted: its next steps (Xcode's token, the teams) failed. Apple's own words
+/// come with its code, as they may say what to do.
 pub fn after_sign_in_error(e: &sidelight_core::Error) -> String {
     use sidelight_core::Error;
     let why = match e {
         e if e.account_locked() => return sign_in_error(e),
-        Error::AuthSrpWithMessage(code, _) if *code != 0 => {
-            t!("login_apple_error", code = code).to_string()
-        }
-        Error::DeveloperApi { result_code, .. } => {
-            t!("login_apple_error", code = result_code).to_string()
+        Error::AuthSrpWithMessage(code, words)
+        | Error::DeveloperApi {
+            result_code: code,
+            message: words,
+            ..
+        } if *code != 0 => {
+            let code = t!("login_apple_error", code = code);
+            match words.trim().trim_end_matches('.') {
+                "" => code.into(),
+                words => format!("{code}: {words}"),
+            }
         }
         Error::GeneralHttpError { status, .. } => format!("HTTP {status}"),
-        e => e.to_string(),
+        e => results::outcome(e),
     };
     t!("login_not_finished", why = why).to_string()
 }
 
 /// The new sign-in's account couldn't be written to the settings.
 pub fn not_saved(e: &sidelight_core::Error) -> String {
-    t!("login_not_saved", why = e).to_string()
+    let why = match e {
+        sidelight_core::Error::Io(_) => e.to_string(),
+        e => results::outcome(e),
+    };
+    t!("login_not_saved", why = why).to_string()
 }
 
 /// The step's percentage, or none when the number isn't one (-1 marks a failure).
@@ -344,7 +356,27 @@ mod tests {
         assert!(words.contains("(HTTP 503)") && !words.contains("gsa.apple.com"));
         let refused =
             Error::AuthSrpWithMessage(-22410, "This action could not be completed.".into());
-        assert!(after_sign_in_error(&refused).contains("(Apple error -22410)"));
+        let words = after_sign_in_error(&refused);
+        assert!(
+            words.contains("(Apple error -22410: This action could not be completed)"),
+            "{words}"
+        );
+        let agreement = Error::DeveloperApi {
+            url: "https://developerservices2.apple.com/services/QH65B2/listTeams.action".into(),
+            result_code: 1200,
+            http_code: Some(200),
+            message: "Accept the latest agreement.".into(),
+        };
+        let words = after_sign_in_error(&agreement);
+        assert!(words.contains("(Apple error 1200: Accept the latest agreement)"));
+        assert!(!words.contains("services"));
+        // Neither the library's words nor what the settings hold
+        let library = reqwest::Client::new().get("no address").build();
+        let words = after_sign_in_error(&library.unwrap_err().into());
+        assert!(words.contains("(no connection)"), "{words}");
+        let file = serde_json::from_str::<u8>(r#""made-up-token""#);
+        let words = not_saved(&file.unwrap_err().into());
+        assert!(words.contains("(not readable)"), "{words}");
         let locked = Error::AuthSrpWithMessage(-20209, "Locked.".into());
         assert_eq!(after_sign_in_error(&locked), t!("login_locked"));
     }

@@ -1194,8 +1194,12 @@ fn token_step() {
 
 /// Apple's web page for "not now", at one step.
 fn unavailable(key: &'static str) -> Step {
+    web_page(key, 503)
+}
+
+fn web_page(key: &'static str, status: u16) -> Step {
     let page = b"<html>Unavailable</html>".to_vec();
-    Step::Answer(key, 503, "text/html", page)
+    Step::Answer(key, status, "text/html", page)
 }
 
 /// Issue 87: Apple accepts the sign-in, then the token step fails. A passing fault mustn't lose the sign-in and its
@@ -1244,17 +1248,62 @@ fn refused_after_an_accepted_code() {
     scenario("after-the-code-503-once", HELD, passing, |dir| {
         sign_in(dir, vec![code("111111")])
     });
-    let lasting = steps([first(), (0..3).map(|_| unavailable(init)).collect()]);
-    scenario("after-the-code-503", HELD, lasting, |dir| async move {
-        let result = Account::login_with_anisette(
-            || Ok((EMAIL.into(), PASSWORD.into())),
-            |_| code("111111"),
-            anisette(&dir),
-        )
-        .await;
-        let words = result.err().unwrap().to_string();
-        assert!(!words.contains("every Anisette server"), "{words}");
-        note(words);
+    let refused = |name, answers: Vec<Step>, why: &'static str| {
+        scenario(name, HELD, steps([first(), answers]), |dir| async move {
+            let result = Account::login_with_anisette(
+                || Ok((EMAIL.into(), PASSWORD.into())),
+                |_| code("111111"),
+                anisette(&dir),
+            )
+            .await;
+            let words = result.err().unwrap().to_string();
+            assert!(!words.contains("every Anisette server"), "{words}");
+            assert!(words.contains(why), "{words}");
+            note(words);
+        });
+    };
+    let thrice = |step: &dyn Fn() -> Vec<Step>| (0..3).flat_map(|_| step()).collect();
+    refused(
+        "after-the-code-503",
+        thrice(&|| vec![unavailable(init)]),
+        "(HTTP 503)",
+    );
+    // Apple's own decision: asking again would only make it worse
+    refused(
+        "after-the-code-429",
+        vec![web_page(init, 429)],
+        "(HTTP 429)",
+    );
+    let complete = "POST /grandslam/GsService2 complete";
+    refused(
+        "after-the-code-web-page",
+        thrice(&|| vec![Step::Init, web_page(complete, 200)]),
+        "(not readable)",
+    );
+}
+
+/// A reply Apple calls a success but without the teams isn't "ok" in the result log.
+#[test]
+fn teams_that_do_not_read() {
+    let reply = dict([
+        ("creationTimestamp", "2026-01-01T12:00:00Z".into()),
+        ("resultCode", 0.into()),
+        ("userLocale", "en_US".into()),
+        ("protocolVersion", "QH65B2".into()),
+        ("responseId", "made-up".into()),
+    ]);
+    let mut body = Vec::new();
+    plist::to_writer_xml(&mut body, &reply).unwrap();
+    let list = "POST /services/QH65B2/listTeams.action";
+    let steps = vec![
+        Step::Token,
+        Step::Answer(list, 200, "text/x-xml-plist", body),
+    ];
+    scenario("teams-not-readable", HELD, steps, |dir| async move {
+        let session = developer(&dir).await.unwrap();
+        assert!(session.qh_list_teams().await.is_err());
+        let log = results(&dir);
+        assert!(log.last().unwrap().contains("not readable"), "{log:?}");
     });
 }
 

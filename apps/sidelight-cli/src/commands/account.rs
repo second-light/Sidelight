@@ -8,8 +8,9 @@ use dialoguer::Select;
 use sidelight_core::auth::{Account, TwoFactorAction, TwoFactorMethod, TwoFactorRequest};
 use sidelight_core::developer::qh::{certs::Cert, devices::Device};
 use sidelight_core::developer::{DeveloperSession, Platform};
+use sidelight_store::{AccountStore, account_from_session};
 
-use super::{anisette, pick_team, saved_accounts, signed_in};
+use super::{accounts_file, anisette, pick_team, saved_accounts, signed_in};
 
 #[derive(Args)]
 #[command(arg_required_else_help = true)]
@@ -217,10 +218,8 @@ async fn login(args: LoginArgs) -> Result<()> {
         None,
     )
     .await?;
-    saved_accounts()
-        .await?
-        .accounts_add_from_session(email, account)
-        .await?;
+    let account = account_from_session(email, account).await?;
+    AccountStore::save_sign_in(&accounts_file(), account)?;
     log::info!("Successfully logged in and account saved.");
     Ok(())
 }
