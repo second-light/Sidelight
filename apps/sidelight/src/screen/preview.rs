@@ -30,6 +30,18 @@ pub fn wait_before_shot(ms: u64) -> Task<Message> {
     )
 }
 
+/// `SIDELIGHT_PREVIEW_SCREEN=<height>`: the sign-in window as on a Wayland screen that high.
+pub fn placed(
+    screen: Option<f32>,
+    place: Option<iced::Point>,
+) -> super::windows::login_window::Message {
+    let short = option_env!("SIDELIGHT_TEST_SWITCHES")
+        .and_then(|_| std::env::var("SIDELIGHT_PREVIEW_SCREEN").ok()?.parse().ok())
+        .map(|height: f32| height / crate::appearance::SCALE);
+    let place = place.filter(|_| short.is_none());
+    super::windows::login_window::Message::Placed(short.or(screen), place)
+}
+
 pub fn mode() -> Option<Mode> {
     option_env!("SIDELIGHT_TEST_SWITCHES")?;
     match std::env::var("SIDELIGHT_PREVIEW_MODE").ok()?.as_str() {
