@@ -25,7 +25,8 @@ Newest first. Most entries link to the document that explains how the change wor
 - **The sign-in window keeps Cancel and Next on the screen** however long its message is: it moves up, or on a small
   Linux screen scrolls above them.
 - **Reset Anisette Data shows whether it worked.**
-- **A save cut short no longer costs your accounts.** `accounts.json` is replaced whole instead of written over.
+- **A save cut short no longer costs your accounts.** `accounts.json` is replaced whole instead of written over,
+  except on Windows while another program has it open, where it is written over as before.
 - **Titles, headings and buttons on Windows use Sidelight's own font.** They were drawn in one of Windows' fonts, so
   they didn't match the rest of the window, the Mac or Linux.
 

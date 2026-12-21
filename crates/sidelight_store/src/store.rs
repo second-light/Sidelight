@@ -77,9 +77,17 @@ pub struct WindowPlace {
     pub pixels: Option<[i32; 4]>,
 }
 
-/// Puts a new file in place of the old, so a save cut short leaves the old one. It keeps the old one's permissions
-/// (copied first), and a link stays a link.
+/// Puts a new file in place of the old, so a save cut short leaves the old one; a link stays a link. Mac and Linux keep
+/// its permissions; Windows gives it its folder's, in the user's own AppData. A file Windows won't replace is written over.
 fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
+    put_whole(file, text, |new, file| std::fs::rename(new, file))
+}
+
+fn put_whole(
+    file: &Path,
+    text: &str,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let file = std::fs::canonicalize(file).unwrap_or_else(|_| file.into());
@@ -88,13 +96,13 @@ fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
         true => std::fs::copy(&file, &new).map(|_| ()),
         false => Ok(()),
     };
-    let written = copied
-        .and_then(|()| std::fs::write(&new, text))
-        .and_then(|()| std::fs::rename(&new, &file));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&new);
-    }
-    written
+    let written = copied.and_then(|()| std::fs::write(&new, text));
+    let placed = written.and_then(|()| match rename(&new, &file) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => std::fs::write(&file, text),
+        placed => placed,
+    });
+    let _ = std::fs::remove_file(&new);
+    placed
 }
 
 fn switched_on() -> bool {
@@ -764,6 +772,23 @@ mod tests {
         assert!(lines.len() == 2 && lines.iter().all(|l| l.contains(r#""step":"save account""#)));
         assert!(lines[0].contains("not readable") && lines[1].contains(r#""outcome":"ok""#));
         assert!(!log.contains("example.com") && !log.contains("made-up"));
+    }
+
+    /// As on Windows while another program has the file open, sharing reading and writing but not its removal.
+    #[test]
+    fn a_file_that_cannot_be_replaced_is_written_in_place() {
+        let file = scratch("held_open");
+        std::fs::write(&file, "old").unwrap();
+        let refused = |_: &Path, _: &Path| Err(std::io::ErrorKind::PermissionDenied.into());
+        let put = put_whole(&file, "new", refused);
+        let text = std::fs::read_to_string(&file);
+        let left = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten();
+        let left = left.filter(|entry| entry.path().with_extension("") == file.with_extension(""));
+        let left: Vec<_> = left.map(|entry| entry.path()).collect();
+        std::fs::remove_file(&file).ok();
+        assert!(put.is_ok(), "{put:?}");
+        assert_eq!(text.unwrap(), "new");
+        assert_eq!(left, [file], "a copy was left");
     }
 
     #[test]
