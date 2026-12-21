@@ -3,7 +3,7 @@
 //! as it changes and as the window closes. A place off every screen opens in the middle (on Linux, where the desktop
 //! puts it). Under Wayland the desktop always chooses, so only the size is kept.
 
-use iced::{Task, window};
+use iced::{Point, Task, window};
 
 /// Opens the main window where it was left.
 pub(crate) fn open() -> (window::Id, Task<window::Id>) {
@@ -17,6 +17,32 @@ pub(crate) fn open() -> (window::Id, Task<window::Id>) {
     }
     let (id, opened) = window::open(settings);
     (id, opened.then(place_and_show))
+}
+
+/// The room round a window on its own screen, the menu bar, Dock, taskbar and panels left out, in the screen's points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Room {
+    /// Its frame's corner, as `window::move_to` takes it.
+    pub corner: Point,
+    pub above: f32,
+    pub below: f32,
+}
+
+impl Room {
+    /// From tops and feet at `scale` pixels per point.
+    fn new(corner: Point, frame: [f32; 2], work: [f32; 2], scale: f32) -> Self {
+        Self {
+            corner: Point::new(corner.x / scale, corner.y / scale),
+            above: (frame[0] - work[0]) / scale,
+            below: (work[1] - frame[1]) / scale,
+        }
+    }
+}
+
+/// Nothing under Wayland, which tells no window's place.
+pub(crate) fn room(id: window::Id) -> Task<Option<Room>> {
+    window::scale_factor(id)
+        .then(move |scale| window::run(id, move |window| room_at(window, scale)))
 }
 
 fn place_and_show(id: window::Id) -> Task<window::Id> {
@@ -41,28 +67,52 @@ fn kept() -> bool {
             .any(|(name, _)| name.to_string_lossy().starts_with("SIDELIGHT_PREVIEW"))
 }
 
+/// The Mac's own window, alive as long as `window`.
 #[cfg(target_os = "macos")]
-fn restore(window: &dyn window::Window) {
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSScreen, NSView};
-    use objc2_foundation::{NSIntersectsRect, NSRectFromString, NSString, NSUserDefaults};
+fn ns_window(
+    window: &dyn window::Window,
+) -> Option<(
+    objc2::rc::Retained<objc2_app_kit::NSWindow>,
+    objc2::MainThreadMarker,
+)> {
     use window::raw_window_handle::RawWindowHandle;
-
-    let Ok(handle) = window.window_handle() else {
-        return;
-    };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-        return;
+    let RawWindowHandle::AppKit(handle) = window.window_handle().ok()?.as_raw() else {
+        return None;
     };
     // SAFETY: the window's own view, alive as long as `window`, on the main thread where windows run.
-    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
-    let Some(window) = view.window() else {
+    let view = unsafe { handle.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
+    Some((view.window()?, objc2::MainThreadMarker::from(view)))
+}
+
+#[cfg(target_os = "macos")]
+fn room_at(window: &dyn window::Window, _: f32) -> Option<Room> {
+    let (window, main) = ns_window(window)?;
+    // The Mac counts up from the foot of the first screen
+    let first = objc2_app_kit::NSScreen::screens(main)
+        .firstObject()?
+        .frame();
+    let down = |y: f64| (first.size.height - y) as f32;
+    let edges = |rect: objc2_foundation::NSRect| {
+        [down(rect.origin.y + rect.size.height), down(rect.origin.y)]
+    };
+    let frame = window.frame();
+    let work = window.screen()?.visibleFrame();
+    let corner = Point::new(frame.origin.x as f32, edges(frame)[0]);
+    Some(Room::new(corner, edges(frame), edges(work), 1.0))
+}
+
+#[cfg(target_os = "macos")]
+fn restore(window: &dyn window::Window) {
+    use objc2_app_kit::NSScreen;
+    use objc2_foundation::{NSIntersectsRect, NSRectFromString, NSString, NSUserDefaults};
+
+    let Some((window, main)) = ns_window(window) else {
         return;
     };
     let kept = NSUserDefaults::standardUserDefaults()
         .stringForKey(&NSString::from_str("NSWindow Frame Sidelight"))
         .map(|kept| NSRectFromString(&kept));
-    let screens = NSScreen::screens(MainThreadMarker::from(view));
+    let screens = NSScreen::screens(main);
     // Puts the window where it was kept, then keeps it as it changes.
     if !window.setFrameAutosaveName(&NSString::from_str("Sidelight")) {
         log::warn!("The window's size and place can't be kept");
@@ -80,12 +130,14 @@ fn restore(window: &dyn window::Window) {
 #[cfg(windows)]
 pub(crate) use windows_place::keep;
 #[cfg(windows)]
-use windows_place::restore;
+use windows_place::{restore, room_at};
 
 /// The window's place is kept as it changes, on the Mac.
 #[cfg(target_os = "macos")]
 pub(crate) fn keep() {}
 
+#[cfg(target_os = "linux")]
+use linux_place::room_at;
 #[cfg(target_os = "linux")]
 pub(crate) use linux_place::{changed, keep, settled};
 
@@ -161,9 +213,7 @@ mod linux_place {
             maximise(connection, id);
         }
         let inside = inside_kept(kept, scale)?;
-        if !on_a_screen(&screens(connection, root)?, inside) {
-            return None;
-        }
+        screen_of(&screens(connection, root)?, inside)?;
         let mut hints = WmSizeHints::get_normal_hints(connection, id)
             .ok()
             .and_then(|cookie| cookie.reply().ok())
@@ -225,9 +275,25 @@ mod linux_place {
         }
     }
 
-    /// Whether a place is at least partly on one of the screens, all in pixels.
-    fn on_a_screen(screens: &[Rectangle], place: Rectangle) -> bool {
-        screens.iter().any(|screen| screen.intersects(&place))
+    /// The screen with the most of a place on it, if any has, all in pixels.
+    fn screen_of(screens: &[Rectangle], place: Rectangle) -> Option<Rectangle> {
+        let on = |screen: &Rectangle| screen.intersection(&place).map_or(0.0, |part| part.area());
+        screens
+            .iter()
+            .copied()
+            .filter(|screen| on(screen) > 0.0)
+            .max_by(|a, b| on(a).total_cmp(&on(b)))
+    }
+
+    /// Under X11, all the screens less the desktop's panels, in pixels.
+    fn work_area(connection: &RustConnection, root: u32) -> Option<Rectangle> {
+        let name = b"_NET_WORKAREA";
+        let atom = connection.intern_atom(true, name).ok()?.reply().ok()?.atom;
+        let kind = AtomEnum::CARDINAL;
+        let area = connection.get_property(false, root, atom, kind, 0, 4);
+        let area: Vec<u32> = area.ok()?.reply().ok()?.value32()?.collect();
+        let [x, y, width, height] = <[u32; 4]>::try_from(area).ok()?.map(|side| side as f32);
+        Some(Rectangle::new(Point::new(x, y), Size::new(width, height)))
     }
 
     /// Under X11 (`None` under Wayland): the window's number, and Sidelight's own link to the display.
@@ -280,6 +346,32 @@ mod linux_place {
             Point::new(corner.dst_x.into(), corner.dst_y.into()),
             Size::new(size.width.into(), size.height.into()),
         ))
+    }
+
+    pub(super) fn room_at(window: &dyn window::Window, scale: f32) -> Option<super::Room> {
+        let inside = inside(window)?;
+        let (id, connection, root) = x11(window)?;
+        let screen = screen_of(&screens(connection, root)?, inside)?;
+        let work = work_area(connection, root)
+            .and_then(|work| work.intersection(&screen))
+            .unwrap_or(screen);
+        let [left, _, top, foot] = frame(connection, id).unwrap_or_default();
+        let corner = Point::new(inside.x - left, inside.y - top);
+        Some(super::Room::new(
+            corner,
+            [corner.y, inside.y + inside.height + foot],
+            [work.y, work.y + work.height],
+            scale,
+        ))
+    }
+
+    /// The desktop's frame round a window: left, right, top and foot, in pixels.
+    fn frame(connection: &RustConnection, id: u32) -> Option<[f32; 4]> {
+        let name = b"_NET_FRAME_EXTENTS";
+        let atom = connection.intern_atom(true, name).ok()?.reply().ok()?.atom;
+        let sides = connection.get_property(false, id, atom, AtomEnum::CARDINAL, 0, 4);
+        let sides: Vec<u32> = sides.ok()?.reply().ok()?.value32()?.collect();
+        Some(<[u32; 4]>::try_from(sides).ok()?.map(|side| side as f32))
     }
 
     /// Notes the main window's size, place and maximising once it has moved or changed size, for `settled` to save a
@@ -397,11 +489,12 @@ mod linux_place {
                 Rectangle::new(Point::new(1920.0, 0.0), Size::new(1280.0, 1024.0)),
             ];
             let place = |x: f32| Rectangle::new(Point::new(x, 100.0), Size::new(700.0, 600.0));
-            assert!(on_a_screen(&screens, place(2000.0)));
-            // Partly on a screen is on it, as on the Mac and Windows.
-            assert!(on_a_screen(&screens, place(-650.0)));
+            assert_eq!(screen_of(&screens, place(2000.0)), Some(screens[1]));
+            // Partly on a screen is on it, as on the Mac and Windows; across two, on the one with more of it.
+            assert_eq!(screen_of(&screens, place(-650.0)), Some(screens[0]));
+            assert_eq!(screen_of(&screens, place(1800.0)), Some(screens[1]));
             // Off every screen: one since unplugged.
-            assert!(!on_a_screen(&screens, place(3300.0)));
+            assert_eq!(screen_of(&screens, place(3300.0)), None);
         }
 
         #[test]
@@ -527,9 +620,21 @@ mod windows_place {
         }
     }
 
-    /// Puts the hidden window's frame in the middle of its screen, the taskbar left out (iced centres the window's
-    /// inside on the whole screen).
-    fn centre(hwnd: HWND) {
+    pub(super) fn room_at(window: &dyn window::Window, scale: f32) -> Option<super::Room> {
+        let RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw() else {
+            return None;
+        };
+        let (work, outer, _) = measure(handle.hwnd.get() as HWND)?;
+        Some(super::Room::new(
+            iced::Point::new(outer.left as f32, outer.top as f32),
+            [outer.top as f32, outer.bottom as f32],
+            [work.top as f32, work.bottom as f32],
+            scale,
+        ))
+    }
+
+    /// The window's screen less the taskbar, the window's rectangle and its inside's width.
+    fn measure(hwnd: HWND) -> Option<(RECT, RECT, i32)> {
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             rcMonitor: NO_RECT,
@@ -537,16 +642,26 @@ mod windows_place {
             dwFlags: 0,
         };
         let (mut outer, mut inner) = (NO_RECT, NO_RECT);
-        unsafe {
+        let measured = unsafe {
             let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
-            if GetMonitorInfoW(monitor, &mut info) != 0
+            GetMonitorInfoW(monitor, &mut info) != 0
                 && GetWindowRect(hwnd, &mut outer) != 0
                 && GetClientRect(hwnd, &mut inner) != 0
-            {
-                let (x, y) = middle(info.rcWork, outer, inner.right);
-                let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-                SetWindowPos(hwnd, std::ptr::null_mut(), x, y, 0, 0, flags);
-            }
+        };
+        measured.then_some((info.rcWork, outer, inner.right))
+    }
+
+    fn move_to(hwnd: HWND, x: i32, y: i32) {
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, 0, 0, flags) };
+    }
+
+    /// Puts the hidden window's frame in the middle of its screen, the taskbar left out (iced centres the window's
+    /// inside on the whole screen).
+    fn centre(hwnd: HWND) {
+        if let Some((work, outer, inner_width)) = measure(hwnd) {
+            let (x, y) = middle(work, outer, inner_width);
+            move_to(hwnd, x, y);
         }
     }
 
@@ -638,5 +753,20 @@ mod windows_place {
                 430
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A second screen, 900 high, its foot level with a first one 1440 high, at 150%.
+    #[test]
+    fn room_is_on_the_windows_own_screen() {
+        let corner = Point::new(3000.0, 700.0);
+        let room = Room::new(corner, [700.0, 1100.0], [540.0, 1368.0], 1.5);
+        assert_eq!(room.corner, Point::new(2000.0, 700.0 / 1.5));
+        assert_eq!((room.above * 1.5).round(), 160.0);
+        assert_eq!((room.below * 1.5).round(), 268.0);
     }
 }

@@ -32,14 +32,14 @@ pub fn wait_before_shot(ms: u64) -> Task<Message> {
 
 /// `SIDELIGHT_PREVIEW_SCREEN=<height>`: the sign-in window as on a Wayland screen that high.
 pub fn placed(
+    room: Option<crate::window_place::Room>,
     screen: Option<f32>,
-    place: Option<iced::Point>,
 ) -> super::windows::login_window::Message {
     let short = option_env!("SIDELIGHT_TEST_SWITCHES")
         .and_then(|_| std::env::var("SIDELIGHT_PREVIEW_SCREEN").ok()?.parse().ok())
         .map(|height: f32| height / crate::appearance::SCALE);
-    let place = place.filter(|_| short.is_none());
-    super::windows::login_window::Message::Placed(short.or(screen), place)
+    let room = room.filter(|_| short.is_none());
+    super::windows::login_window::Message::Placed(room, short.or(screen))
 }
 
 pub fn mode() -> Option<Mode> {
@@ -52,7 +52,7 @@ pub fn mode() -> Option<Mode> {
 }
 
 /// Waits `ms` off the window's thread.
-pub fn wait(ms: u64) -> Task<Message> {
+pub fn wait<T: Send + 'static>(ms: u64) -> Task<T> {
     Task::future(async move {
         let (tx, rx) = futures::channel::oneshot::channel::<()>();
         std::thread::spawn(move || {

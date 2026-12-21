@@ -1,6 +1,6 @@
 use iced::Alignment::Center;
 use iced::widget::{button, column, container, image, operation, row, scrollable, sensor, text};
-use iced::{Element, Fill, Padding, Point, Task, padding, window};
+use iced::{Element, Fill, Padding, Task, padding, window};
 use rust_i18n::t;
 use sidelight_core::AnisetteConfiguration;
 use sidelight_core::auth::anisette_data::AnisetteData;
@@ -16,6 +16,7 @@ use crate::background::{Threads, run, task};
 use crate::screen::code_entry::{self, DIGITS};
 use crate::screen::parts::{help, labelled, text_field};
 use crate::screen::plain_error::{after_sign_in_error, not_saved, said, sign_in_error};
+use crate::window_place::Room;
 
 /// The fields' ids, to put the typing in them.
 pub const EMAIL: &str = "login-email";
@@ -26,11 +27,11 @@ const PAGE: &str = "login-page";
 const HEAD_W: f32 = 400.0 - 2.0 * 24.0 - 2.0 * 12.0;
 /// The window's height; it grows past this only to fit a long message.
 const HEIGHT: f32 = 360.0 + appearance::TITLE_BAR;
-/// Kept clear on the screen, in its points: the Dock or taskbar at the foot, the menu bar or a panel at the top, and
-/// the window's own title bar (in the page on the Mac).
-const FOOT: f32 = 60.0;
-const HEAD: f32 = 40.0;
-const FRAME: f32 = if cfg!(target_os = "macos") { 0.0 } else { 32.0 };
+/// Kept clear under the window, and what a Wayland desktop's panel and the window's title bar take, in the screen's
+/// points.
+const GAP: f32 = 6.0;
+const PANEL: f32 = 60.0;
+const FRAME: f32 = 32.0;
 /// The page's top and bottom padding.
 const TOP: f32 = appearance::PAGE_TOP + 8.0;
 const BOTTOM: f32 = 16.0;
@@ -46,8 +47,8 @@ pub enum Message {
     /// Cancel, or the window closed: the sign-in, and any code step, end.
     Cancel,
     BodySized(iced::Size),
-    /// The screen's height, in the page's points, and the window's place, which Wayland doesn't tell.
-    Placed(Option<f32>, Option<Point>),
+    /// The room round the window, which Wayland doesn't tell, and its screen's height in the page's points.
+    Placed(Option<Room>, Option<f32>),
     /// Apple asks for a code: sent by text message (`sms`) or to a trusted device; `phones` a text can go to,
     /// each by its number and last two digits; `error` why a code was refused.
     AskCode {
@@ -219,25 +220,37 @@ impl LoginWindow {
                     .max(HEIGHT);
                 if full != self.full {
                     self.full = full;
-                    let id = self.id;
-                    return window::monitor_size(id).then(move |screen| {
-                        window::position(id).map(move |place| {
-                            crate::screen::preview::placed(screen.map(|s| s.height), place)
-                        })
-                    });
+                    return self.measure();
                 }
             }
-            Message::Placed(screen, place) => return self.keep_on_screen(screen, place),
+            Message::Placed(room, screen) => {
+                if room.is_some() || screen.is_some() {
+                    return self.keep_on_screen(room, screen);
+                }
+                // Wayland says which screen a new window is on only once it is drawn
+                return crate::screen::preview::wait(100).chain(self.measure());
+            }
         }
         Task::none()
     }
 
+    fn measure(&self) -> Task<Message> {
+        let id = self.id;
+        crate::window_place::room(id).then(move |room| {
+            window::monitor_size(id).map(move |screen| {
+                crate::screen::preview::placed(room, screen.map(|screen| screen.height))
+            })
+        })
+    }
+
     /// Makes the window as tall as its words need, moved up or stopped short to keep the buttons on the screen.
-    fn keep_on_screen(&mut self, screen: Option<f32>, place: Option<Point>) -> Task<Message> {
-        let (height, top) = on_screen(self.full, screen, place.map(|place| place.y));
-        let moved = match place.zip(top) {
-            Some((place, top)) => window::move_to(self.id, Point::new(place.x, top)),
-            None => Task::none(),
+    fn keep_on_screen(&mut self, room: Option<Room>, screen: Option<f32>) -> Task<Message> {
+        let (height, up) = fitted(self.height, self.full, room, screen);
+        let moved = match room {
+            Some(room) if up > 0.0 => {
+                window::move_to(self.id, room.corner - iced::Vector::new(0.0, up))
+            }
+            _ => Task::none(),
         };
         let resized = match height != self.height {
             true => window::resize(self.id, iced::Size::new(400.0, height)),
@@ -333,9 +346,7 @@ impl LoginWindow {
             Some(asked) => self.view_two_factor(look, asked),
             None => self.view_login(look),
         };
-        let body = sensor(body)
-            .on_show(Message::BodySized)
-            .on_resize(Message::BodySized);
+        let body = sized(body);
         // The sides are inside, where a field's ring and the handle have room
         let body = scrollable(container(body).padding(padding::horizontal(24)))
             .id(PAGE)
@@ -579,67 +590,142 @@ fn fresh(data: &AnisetteData) -> bool {
     data.age().is_some_and(|age| age < AHEAD)
 }
 
-/// For a page needing `full`, on a screen this high with the window's top at `top` (in the screen's points): the
-/// window's height, and its new top if it has to move up.
-fn on_screen(full: f32, screen: Option<f32>, top: Option<f32>) -> (f32, Option<f32>) {
-    let Some(screen) = screen.map(|screen| screen * SCALE) else {
-        return (full, None);
-    };
-    let page = |room: f32| full.min((room / SCALE).floor()).max(HEIGHT.min(full));
-    // A place past this screen's foot is on another one, whose start isn't known
-    match top.filter(|top| (0.0..screen).contains(top)) {
-        Some(top) => {
-            let height = page(screen - HEAD - FRAME - FOOT);
-            let lowest = (screen - FOOT - FRAME - height * SCALE).max(HEAD);
-            (height, (top > lowest).then_some(lowest))
+/// Tells of every size the page's words take, however far they are scrolled.
+fn sized<'a, R: iced::advanced::Renderer + 'a>(
+    body: impl Into<Element<'a, Message, iced::Theme, R>>,
+) -> Element<'a, Message, iced::Theme, R> {
+    sensor(body)
+        .anticipate(f32::INFINITY)
+        .on_show(Message::BodySized)
+        .on_resize(Message::BodySized)
+        .into()
+}
+
+/// For a page `was` high now and needing `full`: the window's height, and how far up it has to go.
+fn fitted(was: f32, full: f32, room: Option<Room>, screen: Option<f32>) -> (f32, f32) {
+    match (room, screen) {
+        // Only a window that grows is moved: it may have been put near the foot of the screen
+        (Some(room), _) if full > was => {
+            let past = (full - was) * SCALE - (room.below - GAP);
+            let up = past.clamp(0.0, room.above.max(0.0));
+            let short = (past - up).max(0.0) / SCALE;
+            ((full - short).max(HEIGHT), up)
         }
-        // The desktop opened it in the middle of what its panels leave, and it grows from its top
-        None => (page((screen - FOOT - FRAME + HEIGHT * SCALE) / 2.0), None),
+        (Some(_), _) => (full, 0.0),
+        // Opened in the middle of what a panel at the foot leaves, and grown downwards
+        (None, Some(screen)) => {
+            let free = screen * SCALE - PANEL - FRAME;
+            (full.min((free / SCALE + HEIGHT) / 2.0).max(HEIGHT), 0.0)
+        }
+        // Not known yet: the page scrolls above the buttons
+        (None, None) => (was, 0.0),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FOOT, FRAME, GsaAccount, HEAD, HEIGHT, LoginWindow, Message, SCALE, on_screen};
+    use super::{FRAME, GAP, GsaAccount, HEIGHT, LoginWindow, Message, PANEL, Room, SCALE, fitted};
 
-    /// The longest message on short screens: the window's foot stays above the taskbar or Dock.
+    fn room(above: f32, below: f32) -> Option<Room> {
+        let corner = iced::Point::new(100.0, 100.0);
+        Some(Room {
+            corner,
+            above,
+            below,
+        })
+    }
+
+    /// The longest message, wherever the window stands on its own screen and however big the Dock or taskbar.
     #[test]
     fn the_buttons_stay_on_a_short_screen() {
         const LONG: f32 = 560.0;
-        for screen in [576.0, 614.0, 768.0, 800.0, 881.0, 900.0, 1080.0] {
-            let page = Some(screen / SCALE);
-            let foot = |top: f32, height: f32| top + FRAME + height * SCALE;
-            // Where the window's place is known, wherever it stands
-            for top in [60.0, (screen - HEIGHT) / 2.0, screen - 100.0] {
-                let (height, moved) = on_screen(LONG, page, Some(top));
-                let at = moved.unwrap_or(top);
-                assert!(at <= top && at >= HEAD, "{screen}: {at}");
-                assert!(height <= LONG && height >= HEIGHT.min(LONG));
-                if height > HEIGHT {
-                    assert!(
-                        foot(at, height) <= screen - FOOT + 0.5,
-                        "{screen} from {top}"
-                    );
-                }
+        let was = 398.0;
+        for work in [500.0, 574.0, 640.0, 728.0, 797.0, 1040.0] {
+            let free = work - FRAME - was * SCALE;
+            for above in [0.0, free / 2.0, free - GAP, free + 80.0] {
+                let below = free - above;
+                let (height, up) = fitted(was, LONG, room(above, below), None);
+                assert!((0.0..=above).contains(&up), "{work}, {above}: up {up}");
+                assert!((HEIGHT..=LONG).contains(&height));
+                let left = below + up - (height - was) * SCALE;
+                assert!(left >= GAP - 0.5, "{work}, {above}: {left} left under it");
             }
-            // Under Wayland: opened in the middle of what the taskbar leaves
-            let (height, moved) = on_screen(LONG, page, None);
-            let top = (screen - FOOT - HEIGHT * SCALE - FRAME) / 2.0;
-            assert!(moved.is_none());
-            assert!(height == HEIGHT || foot(top, height) <= screen - FOOT + 0.5);
+        }
+        // Under Wayland: opened in the middle of what the panel leaves
+        for screen in [576.0, 768.0, 800.0, 1080.0] {
+            let (height, up) = fitted(was, LONG, None, Some(screen / SCALE));
+            let top = (screen - PANEL - HEIGHT * SCALE - FRAME) / 2.0;
+            assert_eq!(up, 0.0);
+            let foot = top + FRAME + height * SCALE;
+            assert!(height == HEIGHT || foot <= screen - PANEL + 0.5);
         }
     }
 
     #[test]
+    fn a_shorter_message_leaves_the_window_where_it_was_put() {
+        // Parked at the foot of the screen, or past it
+        for below in [10.0, 0.0, -80.0] {
+            for full in [420.0, 555.0, 560.0] {
+                assert_eq!(fitted(560.0, full, room(300.0, below), None), (full, 0.0));
+            }
+        }
+    }
+
+    /// Scrolled so that neither end of the page shows.
+    #[test]
+    fn a_new_size_is_told_while_scrolled() {
+        use iced::advanced::{Layout, Shell, clipboard, layout, mouse, widget::Tree};
+        use iced::{Rectangle, Size, widget::space};
+        let mut tree: Option<Tree> = None;
+        let mut sizes = |height: f32, scrolled: f32| {
+            let page = space().width(350).height(height);
+            let mut page: iced::Element<'_, Message, iced::Theme, ()> = super::sized(page);
+            let tree = tree.get_or_insert_with(|| Tree::new(&page));
+            tree.diff(&page);
+            let room = layout::Limits::new(Size::ZERO, Size::new(350.0, f32::INFINITY));
+            let node = page.as_widget_mut().layout(tree, &(), &room);
+            let mut told = Vec::new();
+            page.as_widget_mut().update(
+                tree,
+                &iced::Event::Window(iced::window::Event::RedrawRequested(
+                    std::time::Instant::now(),
+                )),
+                Layout::new(&node),
+                mouse::Cursor::Unavailable,
+                &(),
+                &mut clipboard::Null,
+                &mut Shell::new(&mut told),
+                &Rectangle::new(iced::Point::new(0.0, scrolled), Size::new(350.0, 200.0)),
+            );
+            let size = |message: &Message| match message {
+                Message::BodySized(size) => size.height,
+                other => panic!("{other:?}"),
+            };
+            told.iter().map(size).collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(500.0, 0.0), [500.0]);
+        assert_eq!(sizes(600.0, 100.0), [600.0]);
+    }
+
+    #[test]
     fn a_roomy_screen_changes_nothing() {
-        assert_eq!(
-            on_screen(560.0, Some(1440.0 / SCALE), Some(500.0)),
-            (560.0, None)
-        );
-        assert_eq!(on_screen(560.0, Some(1440.0 / SCALE), None), (560.0, None));
-        assert_eq!(on_screen(560.0, None, None), (560.0, None));
+        assert_eq!(fitted(398.0, 560.0, room(400.0, 400.0), None), (560.0, 0.0));
+        let screen = |height: f32| Some(height / SCALE);
+        assert_eq!(fitted(398.0, 560.0, None, screen(1440.0)), (560.0, 0.0));
         // As measured under KDE at 1280 x 800: English fits whole
-        assert_eq!(on_screen(462.0, Some(800.0 / SCALE), None).0, 462.0);
+        assert_eq!(fitted(398.0, 462.0, None, screen(800.0)).0, 462.0);
+    }
+
+    /// Not known at first under Wayland: no taller than it opened, buttons and all, until it is.
+    #[test]
+    fn an_unknown_screen_is_asked_for_again() {
+        let (mut window, _) = LoginWindow::new();
+        let _ = window.update(Message::BodySized(iced::Size::new(400.0, 400.0)));
+        assert!(window.update(Message::Placed(None, None)).units() > 0);
+        assert_eq!(window.height, HEIGHT);
+        let _ = window.update(Message::Placed(None, Some(1000.0)));
+        assert_eq!(window.height, window.full);
+        assert!(window.full > HEIGHT);
     }
 
     #[test]
