@@ -40,6 +40,9 @@ pub enum Error {
         "Apple refused the sign-in at its first step ({0}), through every Anisette server and Mac identity tried. Try again later, or update Sidelight."
     )]
     SignInRefused(String),
+    /// The same after an accepted code.
+    #[error("Apple accepted the code, then refused the sign-in ({0}). Try again in a few minutes.")]
+    RefusedAfterCode(String),
     /// Apple refused the password step again after Sidelight had reset the Anisette data: its code and words.
     #[error("{1} Sidelight has already reset this computer's Anisette data; try again later.")]
     StillRefused(i64, String),
@@ -121,6 +124,27 @@ impl Error {
     pub fn account_locked(&self) -> bool {
         matches!(self, Error::AuthSrpWithMessage(ACCOUNT_LOCKED, _))
     }
+
+    /// A fault that may soon be over (`Plist`: a web page came), not Apple's decision.
+    fn passing(&self) -> bool {
+        match self {
+            Error::GeneralHttpError { status, .. } => *status >= 500,
+            Error::SignInRefused(_) | Error::Plist(_) => true,
+            Error::Reqwest(e) => !e.is_timeout(),
+            _ => false,
+        }
+    }
+}
+
+/// Asks up to three times while the fault is a passing one: giving up would lose the code just typed.
+pub async fn asked_again<T>(mut step: impl AsyncFnMut() -> Result<T, Error>) -> Result<T, Error> {
+    for wait in [1, 3] {
+        match step().await {
+            Err(e) if e.passing() => tokio::time::sleep(Duration::from_secs(wait)).await,
+            result => return result,
+        }
+    }
+    step().await
 }
 
 /// Whether an error, as words, is Apple ending the saved sign-in (`SIGN_IN_ENDED`).

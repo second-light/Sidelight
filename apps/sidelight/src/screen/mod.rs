@@ -1464,13 +1464,13 @@ impl Sidelight {
     /// The sign-in window's own steps; at its end (signed in, or cancelled) it closes and the Apple IDs are read
     /// again, and an install waiting for it goes ahead.
     fn sign_in(&mut self, id: window::Id, message: login_window::Message) -> Task<Message> {
-        use login_window::Message::{Cancel, SignedIn};
         let Some(window) = self.login_windows.get_mut(&id) else {
             return Task::none();
         };
-        let next = window.update(message.clone());
-        let signed_in = matches!(message, SignedIn(_));
-        if !signed_in && !matches!(message, Cancel) {
+        let cancelled = matches!(message, login_window::Message::Cancel);
+        let next = window.update(message);
+        let signed_in = window.saved();
+        if !signed_in && !cancelled {
             return next.map(move |message| Message::SignIn(id, message));
         }
         self.login_windows.remove(&id);

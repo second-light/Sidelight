@@ -17,7 +17,7 @@ use crate::auth::{
     TwoFactorRequest, VerifyBody,
 };
 use crate::routes::Route;
-use crate::{AnisetteConfiguration, Error, results, routes};
+use crate::{AnisetteConfiguration, Error, asked_again, results, routes};
 
 /// Apple's answers at the password step that mean stale anisette data: -22410 ("could not be completed"), -45061.
 const STALE_ANISETTE: [i64; 2] = [-22410, -45061];
@@ -176,7 +176,7 @@ impl Account {
                     }
                 }
                 LoginState::NeedsLogin => {
-                    let state = account.login_email_pass(&email, &password).await?;
+                    let state = account.after_code(&email, &password).await?;
                     let asks_again =
                         !matches!(state, LoginState::LoggedIn | LoginState::NeedsExtraStep(_));
                     // Apple asking again after accepting codes means it doesn't recognise this computer: more codes
@@ -189,7 +189,7 @@ impl Account {
                         accepted = 0;
                         account = account.fresh_anisette("asked again after 2 codes").await?;
                         notice = Some(Said::NewAnisette);
-                        account.login_email_pass(&email, &password).await?
+                        account.after_code(&email, &password).await?
                     } else {
                         if asks_again {
                             notice = Some(Said::AskedAgain);
@@ -207,6 +207,19 @@ impl Account {
                 }
             };
         }
+    }
+
+    /// The password step again, which signs in once a code is accepted. The code belongs to this route's machine
+    /// identity, so a refusal can't move on to another.
+    async fn after_code(&mut self, email: &str, password: &str) -> Result<LoginState, Error> {
+        let state = asked_again(async || self.login_email_pass(email, password).await).await;
+        state.map_err(|e| match e {
+            Error::SignInRefused(why) => Error::RefusedAfterCode(why),
+            Error::GeneralHttpError { status, .. } => {
+                Error::RefusedAfterCode(format!("HTTP {status}"))
+            }
+            e => e,
+        })
     }
 
     /// The automatic Reset Anisette Data, for this route only, recorded in the result log.

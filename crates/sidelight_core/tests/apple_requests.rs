@@ -1192,6 +1192,72 @@ fn token_step() {
     });
 }
 
+/// Apple's web page for "not now", at one step.
+fn unavailable(key: &'static str) -> Step {
+    let page = b"<html>Unavailable</html>".to_vec();
+    Step::Answer(key, 503, "text/html", page)
+}
+
+/// Issue 87: Apple accepts the sign-in, then the token step fails. A passing fault mustn't lose the sign-in and its
+/// code, and every end of the step is in the result log.
+#[test]
+fn token_step_after_a_passing_fault() {
+    let steps = vec![
+        unavailable("POST /grandslam/GsService2 apptokens"),
+        Step::Token,
+    ];
+    scenario("token-after-503", HELD, steps, |dir| async move {
+        assert!(developer(&dir).await.is_some(), "one 503 lost the sign-in");
+        assert!(results(&dir).iter().any(|line| line.contains("app token")));
+    });
+    let steps = (0..3).map(|_| unavailable("POST /grandslam/GsService2 apptokens"));
+    scenario("token-503", HELD, steps.collect(), |dir| async move {
+        assert!(developer(&dir).await.is_none());
+        let log = results(&dir).join("\n");
+        assert!(
+            log.contains("app token") && log.contains("http 503"),
+            "{log}"
+        );
+    });
+}
+
+/// Issue 87's first line, "code needed" then "refused, HTTP 503": the step after an accepted code, where no other
+/// server is tried, so the words mustn't say so.
+#[test]
+fn refused_after_an_accepted_code() {
+    let first = || {
+        steps([
+            password(device_code()).into(),
+            vec![
+                json_answer("GET /auth/verify/trusteddevice", 200, ""),
+                json_answer("GET /auth", 201, PHONES),
+                validated(0, ""),
+            ],
+        ])
+    };
+    let init = "POST /grandslam/GsService2 init";
+    let passing = steps([
+        first(),
+        vec![unavailable(init)],
+        password(code_status(&[])).into(),
+    ]);
+    scenario("after-the-code-503-once", HELD, passing, |dir| {
+        sign_in(dir, vec![code("111111")])
+    });
+    let lasting = steps([first(), (0..3).map(|_| unavailable(init)).collect()]);
+    scenario("after-the-code-503", HELD, lasting, |dir| async move {
+        let result = Account::login_with_anisette(
+            || Ok((EMAIL.into(), PASSWORD.into())),
+            |_| code("111111"),
+            anisette(&dir),
+        )
+        .await;
+        let words = result.err().unwrap().to_string();
+        assert!(!words.contains("every Anisette server"), "{words}");
+        note(words);
+    });
+}
+
 fn qh(action: &'static str, file: &str) -> Step {
     fixture(action, file)
 }

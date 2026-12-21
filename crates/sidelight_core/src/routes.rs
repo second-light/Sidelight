@@ -7,7 +7,7 @@ use std::{fs, io, path::Path};
 use omnisette::{CURRENT_MAC_CLIENT_INFO, CURRENT_MAC_USER_AGENT};
 use serde::{Deserialize, Serialize};
 
-use crate::AnisetteConfiguration;
+use crate::{AnisetteConfiguration, results};
 
 const FILE: &str = "sign-in-routes.json";
 /// Tried in this order; the first is the original route.
@@ -114,12 +114,18 @@ impl Routes {
 
 /// Settings' Reset Anisette Data: every route's machine identity goes, and sign-ins start again from the original route
 /// (written in as the active one, as a maintainer may have moved its server down the list).
-pub fn reset(dir: &Path) {
-    let _ = fs::remove_file(dir.join("state.plist"));
-    let _ = fs::remove_dir_all(dir.join("anisette"));
+pub fn reset(dir: &Path) -> io::Result<()> {
+    let gone = |removed: io::Result<()>| match removed {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    };
+    gone(fs::remove_file(dir.join("state.plist")))?;
+    gone(fs::remove_dir_all(dir.join("anisette")))?;
     if dir.join(FILE).exists() {
-        let _ = Routes::remember(dir, &Routes::default().active());
+        Routes::remember(dir, &Routes::default().active())?;
     }
+    results::record(dir, "anisette reset", None, "in Settings");
+    Ok(())
 }
 
 /// One route's machine identity goes, so the next sign-in through it makes a new one: done by the sign-in itself when
@@ -219,7 +225,14 @@ mod tests {
         fs::write(dir.join(FILE), serde_json::to_vec(&routes).unwrap()).unwrap();
         fs::write(dir.join("state.plist"), "x").unwrap();
         fs::create_dir_all(dir.join("anisette/ani.stikstore.app")).unwrap();
-        reset(&dir);
+        reset(&dir).unwrap();
+        // Nothing left to reset is no failure; what can't be removed is
+        reset(&dir).unwrap();
+        fs::create_dir_all(dir.join("state.plist")).unwrap();
+        assert!(reset(&dir).is_err());
+        fs::remove_dir(dir.join("state.plist")).unwrap();
+        let log = fs::read_to_string(dir.join("results.log")).unwrap();
+        assert_eq!(log.matches("in Settings").count(), 2);
         assert!(!dir.join("state.plist").exists() && !dir.join("anisette").exists());
         assert_eq!(Routes::load(&dir).active(), Routes::default().active());
         let _ = fs::remove_dir_all(dir);

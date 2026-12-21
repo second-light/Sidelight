@@ -138,21 +138,26 @@ Every sign-in step and developer-service call adds one JSON line to `results.log
 ```
 {"mac":"MacBookPro17,1 Mac OS X;27.2.1;26B131","outcome":"code needed","server":"mac-ani.jkcoxson.com","step":"password step","t":1796000000}
 {"outcome":"ok","step":"sign-in","t":1796000056}
+{"mac":"MacBookPro17,1 Mac OS X;27.2.1;26B131","outcome":"ok","server":"mac-ani.jkcoxson.com","step":"app token","t":1796000057}
 {"outcome":"ok","step":"listTeams","t":1796000058}
+{"outcome":"ok","step":"save account","t":1796000058}
 {"outcome":"ok","step":"ios/listDevices","t":1796000060}
 ```
 
 - `t`: the time, in seconds since 1970.
 - `step`: `anisette` (a route's server failing during a sign-in, or while its data is fetched again for the developer
   service), `anisette reset` (a sign-in giving its route a new
-  identity, with the reason as its outcome: `apple -22410`, `apple -45061` or `asked again after 2 codes`),
-  `password step`, `sign-in` (the whole sign-in's outcome), or a developer-service endpoint's name (`listTeams`,
-  `ios/downloadTeamProvisioningProfile`, `bundleIds`).
-- `server` and `mac`: the route, on `anisette`, `anisette reset` and `password step` lines. `mac` is the identity
+  identity, with the reason as its outcome: `apple -22410`, `apple -45061` or `asked again after 2 codes`; or the
+  Settings button: `in Settings`), `password step`, `sign-in` (the sign-in's outcome at Apple), then what makes it an
+  account: `app token` (one line for each try), `listTeams` and `save account`; or a developer-service endpoint's name
+  (`ios/downloadTeamProvisioningProfile`, `bundleIds`).
+- `server` and `mac`: the route, on `anisette`, `anisette reset` (not the button's), `password step` and `app token`
+  lines. `mac` is the identity
   presented to Apple, not the user's computer.
 - `outcome`: `ok`, `signed in`, `code needed`, `apple <code>` (Apple's error code), `apple <code> (http <status>)`
   (developer service), `http <status>`, `refused, HTTP 503`, `code refused`, `sign-in expired`, `stopped in Sidelight`
-  (cancelled by the user), `anisette server failed`, `no connection`, or `error`.
+  (cancelled by the user), `anisette server failed`, `no connection`, `not readable` (an answer, or the settings file, that isn't what it
+  should be), `file error, <kind>`, or `error`.
 - `by`: present only when the environment variable `SIDELIGHT_RESULTS_BY` is set, so lines added by a maintainer's
   checks (for example `SIDELIGHT_RESULTS_BY=check sidelight-cli account devices`) can be told apart from the app's own.
 

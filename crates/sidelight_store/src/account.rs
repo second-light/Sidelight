@@ -1,9 +1,9 @@
 //! One saved Apple account: what a sign-in leaves to reach Apple's developer services without the password.
 
 use serde::{Deserialize, Serialize};
-use sidelight_core::Error;
 use sidelight_core::auth::Account;
 use sidelight_core::developer::DeveloperSession;
+use sidelight_core::{Error, asked_again};
 
 /// Fields are written in this order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,9 +59,9 @@ impl GsaAccount {
 pub async fn account_from_session(email: String, account: Account) -> Result<GsaAccount, Error> {
     let first_name = account.get_name().0;
     let session = DeveloperSession::using_account(account).await?;
-    let teams = session.qh_list_teams().await?.teams;
+    let teams = asked_again(async || session.qh_list_teams().await).await?;
     session.keep_route().await;
-    let team_id = teams.first().map(|team| team.team_id.clone());
+    let team_id = teams.teams.first().map(|team| team.team_id.clone());
     Ok(GsaAccount::new(
         email,
         first_name,

@@ -7,6 +7,7 @@ use sidelight_core::auth::anisette_data::AnisetteData;
 use sidelight_core::auth::{Account, TwoFactorAction, TwoFactorMethod, TwoFactorRequest};
 use sidelight_core::routes::Route;
 use sidelight_store::{AccountStore, GsaAccount};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ use crate::appearance::{self, INTER_SEMIBOLD, LINE, Look, balance, style};
 use crate::background::{Threads, run, task};
 use crate::screen::code_entry::{self, DIGITS};
 use crate::screen::parts::{help, labelled, text_field};
-use crate::screen::plain_error::{said, sign_in_error};
+use crate::screen::plain_error::{after_sign_in_error, not_saved, said, sign_in_error};
 
 /// The fields' ids, to put the typing in them.
 pub const EMAIL: &str = "login-email";
@@ -85,6 +86,8 @@ pub struct LoginWindow {
     fetching: bool,
     /// Settings reset the anisette data while a fetch was out: what it brings is dropped.
     forgotten: bool,
+    /// The sign-in's account is in the settings, so the window has done its job.
+    saved: bool,
 }
 
 impl LoginWindow {
@@ -112,6 +115,7 @@ impl LoginWindow {
             asked_ahead: None,
             fetching: false,
             forgotten: false,
+            saved: false,
         };
         (window, opened.discard().chain(operation::focus(EMAIL)))
     }
@@ -183,10 +187,7 @@ impl LoginWindow {
             }
             Message::SignedIn(account) => {
                 let file = crate::defaults::get_data_path().join("accounts.json");
-                if let Ok(mut store) = AccountStore::load_sync(&Some(file)) {
-                    let _ = store.accounts_add_sync(account);
-                }
-                return self.close();
+                return self.save(&file, account);
             }
             // The sign-in has ended, so back to the first screen, where Next starts a new one
             Message::Failed(error) => {
@@ -212,6 +213,22 @@ impl LoginWindow {
             }
         }
         Task::none()
+    }
+
+    /// Whether the account was signed in and saved.
+    pub fn saved(&self) -> bool {
+        self.saved
+    }
+
+    /// Saves the new sign-in's account and closes; if it can't be saved, the window stays and says so.
+    fn save(&mut self, file: &Path, account: GsaAccount) -> Task<Message> {
+        match AccountStore::save_sign_in(file, account) {
+            Ok(()) => {
+                self.saved = true;
+                self.close()
+            }
+            Err(e) => self.update(Message::Failed(not_saved(&e))),
+        }
     }
 
     /// Starts signing in with the details typed, once both are there; the password stays until Apple answers.
@@ -500,7 +517,7 @@ fn sign_in(
             Ok(session) => {
                 match sidelight_store::account_from_session(email.clone(), session).await {
                     Ok(account) => Message::SignedIn(account),
-                    Err(e) => Message::Failed(e.to_string()),
+                    Err(e) => Message::Failed(after_sign_in_error(&e)),
                 }
             }
             Err(e) => Message::Failed(sign_in_error(&e)),
@@ -521,7 +538,7 @@ fn fresh(data: &AnisetteData) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{LoginWindow, Message};
+    use super::{GsaAccount, LoginWindow, Message};
 
     #[test]
     fn next_while_signing_in_does_nothing() {
@@ -557,6 +574,31 @@ mod tests {
             let _ = window.update(answer);
             assert!(window.password.is_empty());
         }
+    }
+
+    /// Issue 87: an account that couldn't be saved closed the window as if all was well.
+    #[test]
+    fn an_account_that_cannot_be_saved_keeps_the_window_open() {
+        let dir = std::env::temp_dir().join(format!("sidelight-login-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("accounts.json");
+        let text = |s: &str| s.to_string();
+        let account = GsaAccount::new(
+            text("name@example.com"),
+            text("Test"),
+            text("made-up-id"),
+            text("made-up-token"),
+            String::new(),
+        );
+        let (mut window, _) = LoginWindow::new();
+        window.waiting = true;
+        std::fs::write(&file, "not the settings").unwrap();
+        let _ = window.save(&file, account.clone());
+        assert!(!window.saved() && !window.waiting && window.error.is_some());
+        std::fs::remove_file(&file).unwrap();
+        let _ = window.save(&file, account);
+        assert!(window.saved() && file.exists());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// iced's headless renderer `()` exists only in debug builds, so release test runs leave this out.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use super::guide::Guide;
 use super::parts::{
     group, headed, in_group, item_then_remove, line, menu, menu_row, middle, page_list, select,
-    setting, small, words,
+    setting, setting_with, small, words,
 };
 use super::remote::RemoteSection;
 use super::utilities::{self, UtilitiesScreen};
@@ -152,6 +152,8 @@ pub struct SettingsScreen {
     pub remote: RemoteSection,
     pub device: UtilitiesScreen,
     pub guide: Option<Guide>,
+    /// What came of Reset Anisette Data, shown in its row until Settings is left.
+    reset: Option<Result<(), String>>,
 }
 
 impl SettingsScreen {
@@ -166,6 +168,7 @@ impl SettingsScreen {
             remote: RemoteSection::default(),
             device: UtilitiesScreen::new(device),
             guide: None,
+            reset: None,
         }
     }
 
@@ -235,7 +238,8 @@ impl SettingsScreen {
                 Task::none()
             }
             Message::ResetAnisetteData => {
-                sidelight_core::routes::reset(&crate::defaults::get_data_path());
+                let reset = sidelight_core::routes::reset(&crate::defaults::get_data_path());
+                self.reset = Some(reset.map_err(|e| e.to_string()));
                 Task::none()
             }
             Message::Device(message) => self.device.update(message).map(Message::Device),
@@ -340,6 +344,11 @@ impl SettingsScreen {
             Some(Symbol::Refresh),
             Some(Message::ResetAnisetteData),
         );
+        let reset_help = match &self.reset {
+            None => (t!("settings_reset_adi_help").to_string(), look.dim),
+            Some(Ok(())) => (t!("settings_reset_done").to_string(), look.green),
+            Some(Err(why)) => (t!("settings_reset_failed", why = why).to_string(), look.red),
+        };
         let version = words(
             t!("settings_version", version = env!("CARGO_PKG_VERSION")),
             appearance::TEXT_HELP,
@@ -349,12 +358,7 @@ impl SettingsScreen {
             .push(group(
                 look,
                 t!("settings_troubleshooting"),
-                setting(
-                    look,
-                    t!("settings_reset_adi"),
-                    Some(t!("settings_reset_adi_help").into()),
-                    reset,
-                ),
+                setting_with(look, t!("settings_reset_adi"), Some(reset_help), reset),
             ))
             .push(
                 container(version)

@@ -15,7 +15,7 @@ use super::qh::QHResponseMeta;
 use super::v1::V1ErrorResponse;
 use crate::auth::{Account, anisette_data::AnisetteData};
 use crate::routes::Routes;
-use crate::{Error, results};
+use crate::{Error, asked_again, results};
 
 pub struct DeveloperSession {
     anisette: Arc<Mutex<AnisetteData>>,
@@ -36,13 +36,23 @@ pub(super) enum Method {
 impl DeveloperSession {
     /// For a new sign-in: the account's ID, and the app token for Xcode, asked for now.
     pub async fn using_account(account: Account) -> Result<Self, Error> {
+        let token = asked_again(async || {
+            let token = account.get_app_token("com.apple.gs.xcode.auth").await;
+            let outcome = token
+                .as_ref()
+                .map_or_else(results::outcome, |_| "ok".into());
+            let anisette = account.anisette.lock().await;
+            let dir = anisette.config.configuration_path();
+            results::record(dir, "app token", Some(&anisette.route), &outcome);
+            token
+        });
+        let xcode_gs_token = token.await?;
         let adsid = account
             .spd
             .as_ref()
             .and_then(|spd| spd.get("adsid")?.as_string())
             .ok_or(Error::Parse)?
             .to_string();
-        let xcode_gs_token = account.get_app_token("com.apple.gs.xcode.auth").await?;
         Ok(DeveloperSession {
             anisette: account.anisette,
             client: account.client,

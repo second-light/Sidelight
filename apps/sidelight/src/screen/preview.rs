@@ -3,7 +3,7 @@
 //! `SIDELIGHT_PREVIEW_MODE` = `dark` or `light`, `SIDELIGHT_PREVIEW_LONG` = 1 for 40-character names,
 //! `_THREE` = 1 for screen 13's 3-app limit, `_PHONES` = how many trusted phones screen 19 has, `_TRUST` the Trust
 //! line. Also `_WIFI` (Settings' Wi-Fi row), `_MENU` (screen 14's open menu), `_SAID` (18 and 19's longest messages, or
-//! `locked`), `_BLOCKED` (13 failed by Apple's block), `_LOST` (13's cable pulled), `_TV` (an Apple TV listed) and
+//! 18's `locked`, `after-code`, `not-finished`, `not-saved`), `_RESET` (15 to 17: Reset pressed), `_BLOCKED` (13 failed by Apple's block), `_LOST` (13's cable pulled), `_TV` (an Apple TV listed) and
 //! `_PAIRING` (its pairing box); `_SIGNED_OUT=later` and `_AGAIN` (18) for an ended sign-in.
 //! `_CERT`: your own certificate, made up: `empty`, `box`, `one` on 14; `menu`, `chosen`, `missing` on 7 (with `_TV`),
 //! and the other refusals there: `notv`, `otherapps`, `revoked`.
@@ -391,7 +391,13 @@ impl Sidelight {
                                 .ok()
                                 .and_then(|y| y.parse().ok())
                                 .unwrap_or([134.0, 198.5, 10_000.0][board as usize - 15]);
+                            // Troubleshooting's Reset pressed (the preview's own data folder).
+                            let reset = match std::env::var_os("SIDELIGHT_PREVIEW_RESET") {
+                                Some(_) => settings(settings::Message::ResetAnisetteData),
+                                None => Task::none(),
+                            };
                             (if board == 17 { apps } else { Task::none() })
+                                .chain(reset)
                                 .chain(wait(500))
                                 .chain(iced::widget::operation::scroll_to(
                                     settings::SCROLL,
@@ -458,15 +464,26 @@ impl Sidelight {
                 let fill = if again {
                     Task::none()
                 } else if board == 18 {
-                    let refused = match std::env::var("SIDELIGHT_PREVIEW_SAID").as_deref() {
-                        Ok("locked") => sidelight_core::Error::AuthSrpWithMessage(
+                    use super::plain_error::{after_sign_in_error, not_saved, sign_in_error};
+                    use sidelight_core::Error;
+                    let words = match std::env::var("SIDELIGHT_PREVIEW_SAID").as_deref() {
+                        Ok("locked") => sign_in_error(&Error::AuthSrpWithMessage(
                             sidelight_core::ACCOUNT_LOCKED,
                             "This Apple Account has been locked for security reasons.".into(),
-                        ),
-                        _ => sidelight_core::Error::SignInRefused("HTTP 503".into()),
+                        )),
+                        Ok("after-code") => {
+                            sign_in_error(&Error::RefusedAfterCode("HTTP 503".into()))
+                        }
+                        Ok("not-finished") => {
+                            after_sign_in_error(&Error::AuthSrpWithMessage(-22410, String::new()))
+                        }
+                        Ok("not-saved") => {
+                            not_saved(&Error::Io(std::io::ErrorKind::PermissionDenied.into()))
+                        }
+                        _ => sign_in_error(&Error::SignInRefused("HTTP 503".into())),
                     };
                     let failed = match said {
-                        true => login(Login::Failed(super::plain_error::sign_in_error(&refused))),
+                        true => login(Login::Failed(words)),
                         false => Task::none(),
                     };
                     login(Login::Email("name@example.com".into()))

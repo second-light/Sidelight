@@ -154,9 +154,32 @@ pub fn sign_in_error(e: &sidelight_core::Error) -> String {
         Error::TwoFactor(words) => said(words),
         Error::SignInExpired => t!("login_expired").to_string(),
         Error::SignInRefused(why) => t!("login_refused", why = why).to_string(),
+        Error::RefusedAfterCode(why) => t!("login_refused_after_code", why = why).to_string(),
         Error::StillRefused(_, apple) => t!("login_still_refused", apple = apple).to_string(),
         e => e.to_string(),
     }
+}
+
+/// Why no account came of a sign-in Apple accepted: its next steps (Xcode's token, the teams) failed.
+pub fn after_sign_in_error(e: &sidelight_core::Error) -> String {
+    use sidelight_core::Error;
+    let why = match e {
+        e if e.account_locked() => return sign_in_error(e),
+        Error::AuthSrpWithMessage(code, _) if *code != 0 => {
+            t!("login_apple_error", code = code).to_string()
+        }
+        Error::DeveloperApi { result_code, .. } => {
+            t!("login_apple_error", code = result_code).to_string()
+        }
+        Error::GeneralHttpError { status, .. } => format!("HTTP {status}"),
+        e => e.to_string(),
+    };
+    t!("login_not_finished", why = why).to_string()
+}
+
+/// The new sign-in's account couldn't be written to the settings.
+pub fn not_saved(e: &sidelight_core::Error) -> String {
+    t!("login_not_saved", why = e).to_string()
 }
 
 /// The step's percentage, or none when the number isn't one (-1 marks a failure).
@@ -276,6 +299,7 @@ mod tests {
         for e in [
             Error::SignInExpired,
             Error::SignInRefused("HTTP 503".into()),
+            Error::RefusedAfterCode("HTTP 503".into()),
             Error::StillRefused(-22410, "Apple's own words.".into()),
         ] {
             assert_eq!(sign_in_error(&e), e.to_string());
@@ -310,6 +334,19 @@ mod tests {
             "Your account information was entered incorrectly.".into(),
         );
         assert_eq!(sign_in_error(&other), other.to_string());
+    }
+
+    #[test]
+    fn a_failure_after_the_sign_in_says_which_and_shows_no_address() {
+        use sidelight_core::Error;
+        let url = "https://gsa.apple.com/grandslam/GsService2".to_string();
+        let words = after_sign_in_error(&Error::GeneralHttpError { url, status: 503 });
+        assert!(words.contains("(HTTP 503)") && !words.contains("gsa.apple.com"));
+        let refused =
+            Error::AuthSrpWithMessage(-22410, "This action could not be completed.".into());
+        assert!(after_sign_in_error(&refused).contains("(Apple error -22410)"));
+        let locked = Error::AuthSrpWithMessage(-20209, "Locked.".into());
+        assert_eq!(after_sign_in_error(&locked), t!("login_locked"));
     }
 
     #[test]

@@ -2,11 +2,11 @@
 //! for code on a tokio runtime, the `_sync` ones for everywhere else.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sidelight_core::Error;
 use sidelight_core::auth::Account;
+use sidelight_core::{Error, results};
 
 use crate::{GsaAccount, RefreshDevice, RemoteLink};
 
@@ -75,6 +75,15 @@ pub struct WindowPlace {
     /// X11 only: the same edges in exact pixels (Wayland's desktop picks the place).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pixels: Option<[i32; 4]>,
+}
+
+/// A sign-in's last step in the result log beside `file`.
+fn log_saved(file: &Path, saved: &Result<(), Error>) {
+    let outcome = saved
+        .as_ref()
+        .map_or_else(results::outcome, |_| "ok".into());
+    let dir = file.parent().unwrap_or(Path::new(""));
+    results::record(dir, "save account", None, &outcome);
 }
 
 fn switched_on() -> bool {
@@ -196,6 +205,14 @@ impl AccountStore {
         self.save_sync()
     }
 
+    /// Saves a new sign-in's account in the file at `path` and puts it in use, the outcome added to the result log.
+    pub fn save_sign_in(path: &Path, account: GsaAccount) -> Result<(), Error> {
+        let store = Self::load_sync(&Some(path.into()));
+        let saved = store.and_then(|mut store| store.accounts_add_sync(account));
+        log_saved(path, &saved);
+        saved
+    }
+
     /// Makes a fresh sign-in a saved account (`account_from_session`) and puts it in use.
     pub async fn accounts_add_from_session(
         &mut self,
@@ -204,7 +221,11 @@ impl AccountStore {
     ) -> Result<(), Error> {
         let account = crate::account_from_session(email, account).await?;
         self.put_in_use(account);
-        self.save().await
+        let saved = self.save().await;
+        if let Some(file) = &self.path {
+            log_saved(file, &saved);
+        }
+        saved
     }
 
     /// A new Apple ID becomes the one in use; one signed in again leaves the choice as it was.
@@ -682,6 +703,45 @@ mod tests {
         std::fs::remove_file(&path).ok();
         assert!(loaded.get_refresh_device("U1").unwrap().apps[0].resign_owed);
         assert!(!loaded.get_refresh_device("U2").unwrap().apps[0].resign_owed);
+    }
+
+    /// Issue 87: an account that can't be saved says so, and either way the result log has a line, codes only.
+    #[test]
+    fn saving_a_sign_in_is_logged_and_its_failure_told() {
+        let dir = std::env::temp_dir().join(format!("sidelight-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("accounts.json");
+        let account = || {
+            let text = |s: &str| s.to_string();
+            GsaAccount::new(
+                text("name@example.com"),
+                text("Test"),
+                text("made-up-id"),
+                text("made-up-token"),
+                String::new(),
+            )
+        };
+        // A file that doesn't read is left as it is
+        std::fs::write(&file, r#"{"selected_account":null,"accounts":[]}"#).unwrap();
+        assert!(AccountStore::save_sign_in(&file, account()).is_err());
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains(r#""accounts":[]"#)
+        );
+        std::fs::remove_file(&file).unwrap();
+        AccountStore::save_sign_in(&file, account()).unwrap();
+        let saved = AccountStore::load_sync(&Some(file)).unwrap();
+        assert_eq!(
+            saved.selected_account().unwrap().email(),
+            "name@example.com"
+        );
+        let log = std::fs::read_to_string(dir.join("results.log")).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        let lines: Vec<&str> = log.lines().collect();
+        assert!(lines.len() == 2 && lines.iter().all(|l| l.contains(r#""step":"save account""#)));
+        assert!(lines[0].contains("not readable") && lines[1].contains(r#""outcome":"ok""#));
+        assert!(!log.contains("example.com") && !log.contains("made-up"));
     }
 
     #[test]
