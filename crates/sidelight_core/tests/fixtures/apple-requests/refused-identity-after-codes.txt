@@ -23,6 +23,7 @@ asked for a code: TwoFactorRequest { method: Device, trusted_phone_numbers: [Tru
 < 200 (the exchange's first half, s2k)
 > POST https://gsa.apple.com/grandslam/GsService2
 < 200 (the proof matched the password)
+asked for the Apple ID and password
 > GET https://another-server/v3/client_info
 < 200 (identity 2 set up, the old one gone: true)
 > POST https://another-server/v3/get_headers

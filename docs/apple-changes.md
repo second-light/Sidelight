@@ -93,10 +93,11 @@ on one server (all five refused about 1 time in 30), then on the next (all ten, 
 sign-in ends with Apple's words and a note that the anisette data was already reset. The new identity made after a
 second accepted code ([sign-in.md](sign-in.md)) goes the same way.
 
-Only one refused identity is kept. When accounts are saved, the active route's identity is the one they sign in with, and
-the developer service may still take it: it is left alone, and the sign-in goes to the next server. With no other server to
-go to, it ends there. One made since the accounts were last saved, as after Reset Anisette Data, belongs to none of them
-and is thrown away like any other (`routes::in_use`).
+Only one refused identity is kept. When an account is saved and its sign-in hasn't ended, the active route's identity is
+the one it signs in with, and the developer service may still take it: it is left alone, and the sign-in goes to the next
+server. With no other server to go to, it ends there. One made since the accounts were last saved, as after Reset
+Anisette Data, belongs to none of them and is thrown away like any other (`routes::in_use`). An identity the server asks
+to set up again (-45061) keeps its file's age, as it is still the accounts' own.
 
 Computers are set up one at a time (`AnisetteData::with_route`), so a cancelled sign-in still making an identity can't
 replace the one the next sign-in is using.

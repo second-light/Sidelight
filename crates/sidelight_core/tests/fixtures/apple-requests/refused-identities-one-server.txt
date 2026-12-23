@@ -38,6 +38,7 @@ asked for the Apple ID and password
 > POST https://gsa.apple.com/grandslam/GsService2
 < 200
 asked for the Apple ID and password
+asked for the Apple ID and password
 > GET https://another-server/v3/client_info
 < 200 (identity 6 set up, the old one gone: true)
 > POST https://another-server/v3/get_headers

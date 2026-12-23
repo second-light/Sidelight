@@ -152,10 +152,11 @@ impl AccountStore {
         Ok(store)
     }
 
-    /// When the file at `path` was last written, if it holds an account; one that can't be read may.
+    /// When the file at `path` was last written, if it holds an account still signed in; one that can't be read may.
     pub fn accounts_saved(path: &Path) -> Option<SystemTime> {
-        let any = read_saved::<Self>(path)
-            .map_or(true, |found| found.is_none_or(|s| !s.accounts.is_empty()));
+        let any = read_saved::<Self>(path).map_or(true, |found| {
+            found.is_none_or(|s| s.accounts.keys().any(|e| !s.sign_in_ended(e)))
+        });
         let written = || std::fs::metadata(path).and_then(|m| m.modified());
         any.then(|| written().unwrap_or_else(|_| SystemTime::now()))
     }
@@ -505,6 +506,18 @@ mod tests {
         let email = "name@example.com".to_string();
         let account = GsaAccount::new(email, "N".into(), "1".into(), "t".into(), "".into());
         AccountStore::change(&file, |s| s.accounts_add_sync(account)).unwrap();
+        assert!(AccountStore::accounts_saved(&file).is_some());
+        let ended = |on| {
+            AccountStore::change(&file, |s| s.set_sign_in_ended_sync("name@example.com", on))
+                .unwrap()
+        };
+        ended(true);
+        assert_eq!(
+            AccountStore::accounts_saved(&file),
+            None,
+            "its sign-in ended"
+        );
+        ended(false);
         assert!(AccountStore::accounts_saved(&file).is_some());
         std::fs::write(&file, "{").unwrap();
         assert!(AccountStore::accounts_saved(&file).is_some());

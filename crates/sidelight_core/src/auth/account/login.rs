@@ -197,6 +197,7 @@ impl Account {
                         tries.reset = true;
                         tries.faults = 0;
                         accepted = 0;
+                        details()?;
                         account = account.fresh_anisette("asked again after 2 codes").await?;
                         notice = Some(Said::NewAnisette);
                         let state;
@@ -259,7 +260,7 @@ impl Account {
                 }
                 Err(Error::AuthSrpWithMessage(REFUSED_IDENTITY, em)) => {
                     details()?;
-                    self.another_identity(em, tries).await?
+                    self.another_identity(em, details, tries).await?
                 }
                 state => return state.map(|state| (self, state)),
             };
@@ -269,7 +270,12 @@ impl Account {
 
     /// After -29004: the refused identity goes, unless saved accounts sign in with it, and a new one is made, here or on
     /// the next server.
-    async fn another_identity(&self, words: String, tries: &mut Tries) -> Result<Account, Error> {
+    async fn another_identity(
+        &self,
+        words: String,
+        details: &impl Fn() -> Result<(String, String), Error>,
+        tries: &mut Tries,
+    ) -> Result<Account, Error> {
         let tried = self.anisette.lock().await.clone();
         let kept = tries
             .accounts_saved
@@ -287,6 +293,7 @@ impl Account {
             if kept || next.is_ok() {
                 return next;
             }
+            details()?;
         }
         self.fresh_anisette(&format!("apple {REFUSED_IDENTITY}"))
             .await
