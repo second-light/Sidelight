@@ -2,7 +2,10 @@
 
 Newest first. Most entries link to the document that explains how the change works.
 
-## [Unreleased]
+## [1.4.2] - 2026-12-23
+
+### Added
+- **Follow on X.** A link under the drop area, beside Star on GitHub and Support Sidelight.
 
 ### Fixed
 - **Signing in no longer stops at Apple's -29004** ("possible environment mismatch"). Since 22 December Apple refuses
