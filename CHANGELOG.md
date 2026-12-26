@@ -2,7 +2,7 @@
 
 Newest first. Most entries link to the document that explains how the change works.
 
-## [1.4.3] - 2026-12-26
+## [1.4.3] - 2026-12-27
 
 ### Fixed
 - **Signing in works again.** Since the evening of 26 December Apple calls every Apple ID and password wrong ("Your
