@@ -259,6 +259,10 @@ fn answer(request: &Request) -> (u16, &'static str, Vec<u8>) {
         }
     };
     let (status, kind, body, label) = match step {
+        _ if gsa.as_ref().is_some_and(names_no_app) => {
+            let label = "(turned away: the request names no app)".to_string();
+            (200, "text/x-xml-plist", turned_away(), label)
+        }
         Step::Init => {
             let (body, label) = init(script, gsa.as_ref().unwrap());
             (200, "text/x-xml-plist", body, label)
@@ -376,6 +380,18 @@ fn gsa_request(body: &[u8]) -> Dictionary {
         .and_then(Value::as_dictionary)
         .cloned()
         .unwrap_or_default()
+}
+
+/// Apple turns such a request away, whoever signs in (docs/apple-changes.md).
+fn names_no_app(request: &Dictionary) -> bool {
+    let cpd = request.get("cpd").and_then(Value::as_dictionary);
+    cpd.is_none_or(|cpd| !cpd.contains_key("capp"))
+}
+
+fn turned_away() -> Vec<u8> {
+    let words = "Your account information was entered incorrectly.";
+    let status = dict([("ec", (-20970).into()), ("em", words.into())]);
+    response(dict([("Status", Value::Dictionary(status))]))
 }
 
 fn verifier(held: Held, username: &str) -> Vec<u8> {

@@ -24,8 +24,9 @@ The sign-in breakages of 2026, and what fixed each:
 | November | Apple refused anisette header values written in lower case (403) | header letters kept as sent | headers |
 | December | 403 on the code endpoints to the server's old Mac; 503 to any system written `macOS` | a current Mac, written `Mac OS X` | identity |
 | 22 December | -29004 to about half of all newly set-up computers | a refused machine identity is thrown away and another made | machine identity |
+| 26 December | every Apple ID called wrong, -20970 | the request names the app it signs in for | request |
 
-All but two were fixed by changing only the anisette server used or the identity presented. A route is that pair, and
+Most were fixed by changing only the anisette server used or the identity presented. A route is that pair, and
 a sign-in that is refused through one route can move on to the next, as long as a working one is already in the list.
 
 ## Routes
@@ -72,6 +73,18 @@ So when the anisette server fails during a developer-service call (a 502, or an 
 asked up to three times within about ten seconds (`server_json` in `remote_anisette_v3.rs`); then the call fails, with
 nothing sent to Apple and the machine identity kept, and the next call asks again. Auto Refresh tries the app again
 later.
+
+### A request that names no app (-20970 for everyone)
+
+Since the evening of 26 December 2026 Apple answers the password step's first request with -20970, "Your account
+information was entered incorrectly", whoever signs in, unless the request names an app. So 1.4.2 and earlier call every
+Apple ID wrong. `"capp": "Xcode"` in the request's client data (`CPD` in `anisette_data.rs`) puts it right, as does the
+header `X-Apple-Client-App-Name`; iloader sends both. Sidelight sends the first in both password requests and the app
+token's, and the second in the two-factor requests, which carry no client data. Xcode is named because its token is what
+the sign-in ends with. A computer already set up keeps working: only the request had to change.
+
+So -20970 alone doesn't show that a request gets through. Asked with an empty address, Apple answers one it takes with
+-80002, and one it turns away with -20970 again.
 
 ### A refused machine identity (-29004)
 
@@ -241,7 +254,7 @@ lists when it has none. Each line reads `<server> <Mac> <verdict> <detail>`:
 
 | Verdict | Meaning |
 |---|---|
-| `accepted` | Apple answered about the fake account (-20970, "Your account information was entered incorrectly", or -20209, locked): this route gets through |
+| `accepted` | Apple answered about the fake account (-20970, "Your account information was entered incorrectly", or -20209, locked): this route gets through. If `--email ""` gets `accepted` too, Apple is turning everyone away (above) |
 | `refused` | Apple turned the route away (an HTTP status or a web page): a sign-in would move on from it |
 | `server failed` | the anisette server didn't give data |
 | `apple <code>` | some other answer from Apple, worth reading; -29004 means ten new identities in a row were refused |
