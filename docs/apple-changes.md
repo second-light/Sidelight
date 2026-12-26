@@ -98,13 +98,22 @@ was measured on 23 December with made-up addresses, over about 180 new identitie
 - The anisette server, the Mac presented, the headers sent at sign-in and the letters' case make no difference. The answer
   belongs to the machine record Apple issues when the computer is set up (`X-Apple-I-MD-M`); setting the same device ID
   up again gets a new one, with a new, even chance.
-- The one thing found to change the odds is a serial number in Apple's own form in the set-up's requests. Sidelight doesn't
-  send one: an invented serial could be a real person's Mac.
+- The one thing found to change the odds is a serial number in Apple's own form in the set-up's requests.
 
-So `another_identity` (`login.rs`) throws the refused identity away and makes a new one, up to ten in a sign-in: five
-on one server (all five refused about 1 time in 30), then on the next (all ten, about 1 in 800). After the tenth the
-sign-in ends with Apple's words and a note that the anisette data was already reset. The new identity made after a
-second accepted code ([sign-in.md](sign-in.md)) goes the same way.
+By 25 December Apple refused about 19 of 20. On 26 December new identities were set up in turn with the serial number
+`C02000000000`, as iloader began to send, and without: 43 of 43 accepted with it, 0 of 26 without. So a new identity's
+set-up sends that one value (`SET_UP_SERIAL` in `remote_anisette_v3.rs`). An invented serial could be a real person's Mac,
+but not this one: the fourth character of a 12-character serial is always a letter. The sign-in itself sends `0`, as
+before.
+
+Apple can stop taking the value at any time, as everyone sends the same one. Then a set-up Apple refuses is tried again
+without it, and after two refused identities in a sign-in (`REFUSED_WITH_SERIAL`; the first may be an old one) the rest are
+set up without it.
+
+`another_identity` (`login.rs`) throws the refused identity away and makes a new one, up to ten in a sign-in: five
+on one server, then the rest on the next. After the tenth the sign-in ends with Apple's words and a note that the
+anisette data was already reset. The new identity made after a second accepted code ([sign-in.md](sign-in.md)) goes the
+same way.
 
 Only one refused identity is kept. When an account is saved and its sign-in hasn't ended, the active route's identity is
 the one it signs in with, and the developer service may still take it: it is left alone, and the sign-in goes to the next

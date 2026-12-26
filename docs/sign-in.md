@@ -152,7 +152,7 @@ most once in a sign-in, when (-29004 has its own rule, below):
   tools report that resetting anisette data fixes it), or -45061 (the identity hasn't been set up with Apple);
 - Apple accepts a second code and still asks for a new one.
 
-Apple also refuses about half of all new machine identities outright, with -29004: then Sidelight makes another, up to
+Apple also refuses some machine identities outright, with -29004: then Sidelight makes another, up to
 ten in a sign-in ([apple-changes.md](apple-changes.md), "A refused machine identity").
 
 Only the route in use loses its identity (`routes::forget`): its `state.plist`, in the data folder for the original

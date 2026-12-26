@@ -17,6 +17,9 @@ const DEFAULT_USER_AGENT: &str = "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0";
 const AKD: &str = "com.apple.AuthKit/1 (com.apple.akd/1.0)";
 /// The app a sign-in is for: Xcode, whose token it ends with.
 pub(crate) const APP_NAME: &str = "Xcode";
+/// After this many refused identities (-29004), new ones are set up without the serial number: Apple may have stopped
+/// taking it. Not after one, which may have been made before it was sent.
+pub const REFUSED_WITH_SERIAL: u32 = 2;
 /// Added for GrandSlam's client data (`cpd`).
 const CPD: [(&str, &str); 7] = [
     ("bootstrap", "true"),
