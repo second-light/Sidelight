@@ -163,8 +163,8 @@ pub struct AnisetteState {
         deserialize_with = "bin_deserialize_opt"
     )]
     adi_pb: Option<Vec<u8>>,
-    /// This computer's set-up only got through with `SHORT_USER_AGENT`, so sign-ins send that too.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Apple dropped this set-up's first line, so its messages go with `SHORT_USER_AGENT`.
+    #[serde(skip)]
     short_line: bool,
 }
 
@@ -223,7 +223,8 @@ pub struct AnisetteData {
 }
 
 impl AnisetteData {
-    pub fn get_headers(&self, serial: String) -> HashMap<String, String> {
+    /// No serial number line (`X-Apple-I-SRL-NO`): Apple calls every Apple ID wrong, -20970, to a sign-in that has one.
+    pub fn get_headers(&self) -> HashMap<String, String> {
         let dt: DateTime<Utc> = Utc::now().round_subsecs(0);
 
         HashMap::from_iter(
@@ -232,7 +233,6 @@ impl AnisetteData {
                     "X-Apple-I-Client-Time".to_string(),
                     dt.format("%+").to_string().replace("+00:00", "Z"),
                 ),
-                ("X-Apple-I-SRL-NO".to_string(), serial),
                 ("X-Apple-I-TimeZone".to_string(), "UTC".to_string()),
                 ("X-Apple-Locale".to_string(), "en_US".to_string()),
                 ("X-Apple-I-MD-RINFO".to_string(), self.routing_info.clone()),
@@ -292,7 +292,8 @@ const SERVER_ANSWERS: Duration = match option_env!("SIDELIGHT_TEST_SWITCHES") {
     None => Duration::from_secs(20),
 };
 
-/// For some networks Apple drops a set-up that names CFNetwork and takes this (iloader issue 1690, December 2026).
+/// Apple drops, without an answer, a sign-in that names CFNetwork and takes this (every network from 1 January 2027;
+/// some networks' set-ups from December 2026, iloader issue 1690).
 const SHORT_USER_AGENT: &str = "akd/1.0";
 
 /// The set-up session's failures on the server's side.
@@ -518,7 +519,7 @@ impl AnisetteClient {
                 one_time_password,
                 routing_info,
                 device_description: self.client_info.client_info.clone(),
-                user_agent: self.user_agent(state).into(),
+                user_agent: SHORT_USER_AGENT.into(),
                 local_user_id: encode_hex(&state.md_lu()),
                 device_unique_identifier: state.device_id(),
             }),
@@ -793,6 +794,22 @@ mod set_up {
         assert!(read_apple(503, plist).is_ok());
     }
 
+    /// Apple calls every Apple ID wrong (-20970) when a sign-in carries a serial number line, whatever it says.
+    #[test]
+    fn a_sign_in_carries_no_serial_number() {
+        let data = super::AnisetteData {
+            machine_id: String::new(),
+            one_time_password: String::new(),
+            routing_info: String::new(),
+            device_description: String::new(),
+            user_agent: String::new(),
+            local_user_id: String::new(),
+            device_unique_identifier: String::new(),
+        };
+        let headers = data.get_headers();
+        assert!(!headers.contains_key("X-Apple-I-SRL-NO"), "{headers:?}");
+    }
+
     /// Busy, Apple has said nothing about the serial: without it, it would refuse nearly every new identity (-29004).
     #[test]
     fn apple_being_busy_keeps_the_serial() {
@@ -847,25 +864,6 @@ mod set_up {
         };
         assert_eq!(sent(true).unwrap(), "C02000000000");
         assert_eq!(sent(false), None);
-    }
-
-    #[test]
-    fn a_computer_set_up_with_the_short_line_keeps_sending_it() {
-        let mut state = AnisetteState::new();
-        state.short_line = true;
-        state.adi_pb = Some(vec![0]); // only a finished set-up is saved
-        let mut saved = Vec::new();
-        plist::to_writer_xml(&mut saved, &state).unwrap();
-        let client = AnisetteClient {
-            client_info: AnisetteClientInfo {
-                client_info: CURRENT_MAC_CLIENT_INFO.into(),
-                user_agent: CURRENT_MAC_USER_AGENT.into(),
-            },
-            url: String::new(),
-            lookup: String::new(),
-        };
-        assert_eq!(client.user_agent(&plist::from_bytes(&saved).unwrap()), SHORT_USER_AGENT);
-        assert_eq!(client.user_agent(&AnisetteState::new()), CURRENT_MAC_USER_AGENT);
     }
 
     #[test]
@@ -1111,7 +1109,6 @@ pub struct RemoteAnisetteProviderV3 {
     client: Option<AnisetteClient>,
     pub state: Option<AnisetteState>,
     configuration_path: PathBuf,
-    serial: String,
     identity: Option<(String, String)>,
     /// Whether a new identity's set-up sends `SET_UP_SERIAL`
     pub set_up_serial: bool,
@@ -1121,7 +1118,6 @@ impl RemoteAnisetteProviderV3 {
     pub fn new(
         url: String,
         configuration_path: PathBuf,
-        serial: String,
         identity: Option<(String, String)>,
     ) -> RemoteAnisetteProviderV3 {
         RemoteAnisetteProviderV3 {
@@ -1129,7 +1125,6 @@ impl RemoteAnisetteProviderV3 {
             client: None,
             state: None,
             configuration_path,
-            serial,
             identity,
             set_up_serial: true,
         }
@@ -1185,7 +1180,7 @@ impl AnisetteHeadersProvider for RemoteAnisetteProviderV3 {
                 }
             }
         };
-        Ok(data.get_headers(self.serial.clone()))
+        Ok(data.get_headers())
     }
 }
 
@@ -1253,7 +1248,7 @@ mod tests {
         drop(nobody);
         let identity = Some(("info".to_string(), "agent".to_string()));
         let mut provider =
-            RemoteAnisetteProviderV3::new(url, dir.clone(), "0".to_string(), identity);
+            RemoteAnisetteProviderV3::new(url, dir.clone(), identity);
         let headers = provider.get_anisette_headers(false).await;
         assert!(
             matches!(headers, Err(AnisetteError::IOError(_))),
@@ -1270,7 +1265,6 @@ mod tests {
         let mut provider = RemoteAnisetteProviderV3::new(
             DEFAULT_ANISETTE_URL_V3.to_string(),
             "anisette_test".into(),
-            "0".to_string(),
             None,
         );
         info!(

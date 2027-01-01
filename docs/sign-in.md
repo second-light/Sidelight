@@ -94,11 +94,12 @@ address can't show this. Sending no address can: a Mac Apple accepts gets -80002
 Since that evening Apple also gives this answer to everyone when the request names no app
 ([apple-changes.md](apple-changes.md), "A request that names no app").
 
-The user agent travels with the anisette data. `AnisetteData::with_route`
-(`crates/sidelight_core/src/auth/anisette_data.rs`) takes it out of the provider's headers into
-`AnisetteData::user_agent`, and it is sent with the password step (`login.rs`), the app token (`token.rs`) and every
-code request (`code_headers` in `two_factor_auth.rs`). A fixed string, `akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0`, is
-used only for a provider that gives no user agent.
+A sign-in doesn't send that long user agent: since 1 January 2027 Apple drops, without an answer, a sign-in that names
+CFNetwork ([apple-changes.md](apple-changes.md#a-sign-in-that-names-cfnetwork-dropped-without-an-answer)). The
+anisette data's headers say `akd/1.0` (`SHORT_USER_AGENT` in `remote_anisette_v3.rs`). `AnisetteData::with_route`
+(`crates/sidelight_core/src/auth/anisette_data.rs`) takes it out of them into `AnisetteData::user_agent`, and it is sent
+with the password step (`login.rs`), the app token (`token.rs`) and every code request (`code_headers` in
+`two_factor_auth.rs`). The set-up still sends the long one, and the short one if that is dropped twice.
 
 Sidelight's own sign-in always passes an identity from its list of routes (`crates/sidelight_core/src/routes.rs`, see
 [apple-changes.md](apple-changes.md)), and the built-in identity there is this same Mac. So whatever Mac a server

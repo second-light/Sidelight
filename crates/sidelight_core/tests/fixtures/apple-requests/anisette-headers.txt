@@ -5,7 +5,6 @@ client info Some("<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -16,7 +15,6 @@ client info Some("<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
@@ -36,7 +34,6 @@ client info Some("<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
@@ -48,7 +45,6 @@ client info Some("<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -59,7 +55,7 @@ client info Some("<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1
   pbe: false
   prkgen: true
   svct: iCloud
- cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-SRL-NO": String("0"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
+ cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
  header x-mme-client-info: Ok("<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>")
  header X-APPLE-LOCALE: Ok("en_US")
  header x-apple-app-info: Ok("com.apple.gs.xcode.auth")
@@ -72,7 +68,6 @@ client info Some("<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -83,7 +78,6 @@ client info Some("<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
@@ -103,7 +97,6 @@ client info Some("<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
@@ -115,7 +108,6 @@ client info Some("<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -126,7 +118,7 @@ client info Some("<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.
   pbe: false
   prkgen: true
   svct: iCloud
- cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-SRL-NO": String("0"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
+ cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
  header x-mme-client-info: Ok("<MacBookPro13,2> <macOS;13.1;22C65> <com.apple.AuthKit/1 (com.apple.akd/1.0)>")
  header X-APPLE-LOCALE: Ok("en_US")
  header x-apple-app-info: Ok("com.apple.gs.xcode.auth")
@@ -139,7 +131,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <app> <app>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -150,7 +141,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <app> <app>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <iMac> <Mac OS X;10.15;19A583> <com.apple.AuthKit/1 (com.apple.akd/1.0)> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
@@ -170,7 +160,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <app> <app>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <iMac> <Mac OS X;10.15;19A583> <com.apple.AuthKit/1 (com.apple.akd/1.0)> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
@@ -182,7 +171,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <app> <app>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -193,7 +181,7 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <app> <app>"):
   pbe: false
   prkgen: true
   svct: iCloud
- cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-SRL-NO": String("0"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
+ cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
  header x-mme-client-info: Ok("<iMac> <Mac OS X;10.15;19A583> <com.apple.AuthKit/1 (com.apple.akd/1.0)> <com.apple.AuthKit/1 (com.apple.akd/1.0)>")
  header X-APPLE-LOCALE: Ok("en_US")
  header x-apple-app-info: Ok("com.apple.gs.xcode.auth")
@@ -206,7 +194,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -217,7 +204,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <iMac> <Mac OS X;10.15;19A583> <>
@@ -237,7 +223,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <iMac> <Mac OS X;10.15;19A583> <>
@@ -249,7 +234,6 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -260,7 +244,7 @@ client info Some("<iMac> <Mac OS X;10.15;19A583> <>"):
   pbe: false
   prkgen: true
   svct: iCloud
- cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-SRL-NO": String("0"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
+ cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
  header x-mme-client-info: Ok("<iMac> <Mac OS X;10.15;19A583> <>")
  header X-APPLE-LOCALE: Ok("en_US")
  header x-apple-app-info: Ok("com.apple.gs.xcode.auth")
@@ -273,7 +257,6 @@ client info Some("<iMac> <Mac OS X>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -284,7 +267,6 @@ client info Some("<iMac> <Mac OS X>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <iMac> <Mac OS X>
@@ -304,7 +286,6 @@ client info Some("<iMac> <Mac OS X>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Client-Info: <iMac> <Mac OS X>
@@ -316,7 +297,6 @@ client info Some("<iMac> <Mac OS X>"):
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -327,7 +307,7 @@ client info Some("<iMac> <Mac OS X>"):
   pbe: false
   prkgen: true
   svct: iCloud
- cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-SRL-NO": String("0"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
+ cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
  header x-mme-client-info: Ok("<iMac> <Mac OS X>")
  header X-APPLE-LOCALE: Ok("en_US")
  header x-apple-app-info: Ok("com.apple.gs.xcode.auth")
@@ -340,7 +320,6 @@ client info None:
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -350,7 +329,6 @@ client info None:
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -360,7 +338,6 @@ client info None:
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -370,7 +347,6 @@ client info None:
   X-Apple-I-MD-LU: 4D414445555041
   X-Apple-I-MD-M: TWFkZS11cCBtYWNoaW5l
   X-Apple-I-MD-RINFO: 17106176
-  X-Apple-I-SRL-NO: 0
   X-Apple-I-TimeZone: UTC
   X-Apple-Locale: en_US
   X-Mme-Device-Id: 00000000-0000-4000-A000-0000000000AA
@@ -381,7 +357,7 @@ client info None:
   pbe: false
   prkgen: true
   svct: iCloud
- cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-SRL-NO": String("0"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
+ cpd: {"X-Apple-I-Client-Time": String("2026-01-01T12:00:00Z"), "X-Apple-I-MD": String("TWFkZS11cCBvbmUtdGltZQ=="), "X-Apple-I-MD-LU": String("4D414445555041"), "X-Apple-I-MD-M": String("TWFkZS11cCBtYWNoaW5l"), "X-Apple-I-MD-RINFO": String("17106176"), "X-Apple-I-TimeZone": String("UTC"), "X-Apple-Locale": String("en_US"), "X-Mme-Device-Id": String("00000000-0000-4000-A000-0000000000AA"), "bootstrap": String("true"), "capp": String("Xcode"), "icscrec": String("true"), "loc": String("en_GB"), "pbe": String("false"), "prkgen": String("true"), "svct": String("iCloud")}
  header x-mme-client-info: Err("DeveloperSessionRequestFailed")
  header X-APPLE-LOCALE: Ok("en_US")
  header x-apple-app-info: Err("DeveloperSessionRequestFailed")

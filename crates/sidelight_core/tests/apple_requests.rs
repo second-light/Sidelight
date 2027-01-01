@@ -268,8 +268,8 @@ fn answer(request: &Request) -> (u16, &'static str, Vec<u8>) {
         }
     };
     let (status, kind, body, label) = match step {
-        _ if gsa.as_ref().is_some_and(names_no_app) => {
-            let label = "(turned away: the request names no app)".to_string();
+        _ if gsa.as_ref().is_some_and(apple_takes_against) => {
+            let label = "(turned away: no app named, or a serial number sent)".to_string();
             (200, "text/x-xml-plist", turned_away(), label)
         }
         Step::Init => {
@@ -393,9 +393,9 @@ fn gsa_request(body: &[u8]) -> Dictionary {
 }
 
 /// Apple turns such a request away, whoever signs in (docs/apple-changes.md).
-fn names_no_app(request: &Dictionary) -> bool {
+fn apple_takes_against(request: &Dictionary) -> bool {
     let cpd = request.get("cpd").and_then(Value::as_dictionary);
-    cpd.is_none_or(|cpd| !cpd.contains_key("capp"))
+    cpd.is_none_or(|cpd| !cpd.contains_key("capp") || cpd.contains_key("X-Apple-I-SRL-NO"))
 }
 
 fn turned_away() -> Vec<u8> {
@@ -770,7 +770,6 @@ fn route() -> Route {
 fn base_headers(client_info: Option<&str>) -> HashMap<String, String> {
     let mut headers: HashMap<String, String> = [
         ("X-Apple-I-Client-Time", CLIENT_TIME),
-        ("X-Apple-I-SRL-NO", "0"),
         ("X-Apple-I-TimeZone", "UTC"),
         ("X-Apple-Locale", "en_US"),
         ("X-Apple-I-MD-RINFO", "17106176"),

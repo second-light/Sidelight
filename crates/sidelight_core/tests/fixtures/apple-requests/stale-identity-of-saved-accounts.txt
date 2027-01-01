@@ -32,8 +32,6 @@ asked for the Apple ID and password
   | 			<string>TWFkZS11cCBtYWNoaW5l</string>
   | 			<key>X-Apple-I-MD-RINFO</key>
   | 			<string>17106176</string>
-  | 			<key>X-Apple-I-SRL-NO</key>
-  | 			<string>0</string>
   | 			<key>X-Apple-I-TimeZone</key>
   | 			<string>UTC</string>
   | 			<key>X-Apple-Locale</key>
@@ -89,7 +87,7 @@ asked for the Apple ID and password
   Content-Length: (the body's length)
   Content-Type: text/x-xml-plist
   Host: gsa.apple.com
-  User-Agent: akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0
+  User-Agent: akd/1.0
   X-Mme-Client-Info: <MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
   | <?xml version="1.0" encoding="UTF-8"?>
   | <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -116,8 +114,6 @@ asked for the Apple ID and password
   | 			<string>YW5vdGhlcg==</string>
   | 			<key>X-Apple-I-MD-RINFO</key>
   | 			<string>17106176</string>
-  | 			<key>X-Apple-I-SRL-NO</key>
-  | 			<string>0</string>
   | 			<key>X-Apple-I-TimeZone</key>
   | 			<string>UTC</string>
   | 			<key>X-Apple-Locale</key>
@@ -159,7 +155,7 @@ asked for the Apple ID and password
   Content-Length: (the body's length)
   Content-Type: text/x-xml-plist
   Host: gsa.apple.com
-  User-Agent: akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0
+  User-Agent: akd/1.0
   X-Mme-Client-Info: <MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>
   | <?xml version="1.0" encoding="UTF-8"?>
   | <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -186,8 +182,6 @@ asked for the Apple ID and password
   | 			<string>YW5vdGhlcg==</string>
   | 			<key>X-Apple-I-MD-RINFO</key>
   | 			<string>17106176</string>
-  | 			<key>X-Apple-I-SRL-NO</key>
-  | 			<string>0</string>
   | 			<key>X-Apple-I-TimeZone</key>
   | 			<string>UTC</string>
   | 			<key>X-Apple-Locale</key>
