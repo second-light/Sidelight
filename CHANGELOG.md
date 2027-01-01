@@ -4,6 +4,8 @@ Newest first. Most entries link to the document that explains how the change wor
 
 ## [Unreleased]
 
+## [1.6.1] - 2027-01-01
+
 ### Fixed
 - **Signing in works again.** On 1 January 2027 Apple made two changes that stopped every sign-in: it called every Apple
   ID and password wrong when the sign-in carried a serial number, and it dropped the connection, without an answer, on
