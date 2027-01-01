@@ -45,6 +45,8 @@ type Shared = Arc<AppState>;
 struct AppState {
     data: PathBuf,
     state: PathBuf,
+    /// Holds `tmp` and `exports`, which a restart may lose. The state folder, unless set.
+    scratch: PathBuf,
     network: Option<network::Network>,
     catalog: catalog::Catalog,
     sources: sources::Sources,
@@ -55,6 +57,7 @@ struct AppState {
     worker: Arc<Semaphore>,
     /// A finished job's result can't be saved yet.
     unsaved: std::sync::atomic::AtomicBool,
+    mounted: assets::mounted::Mounted,
     stop: tokio::sync::watch::Sender<bool>,
 }
 
@@ -281,10 +284,19 @@ fn prepare_accounts(state: &Path) -> Result<()> {
     private_dir(&parent.join("Sidelight"))
 }
 
-fn staging_root() -> Option<PathBuf> {
-    env::var_os("SIDELIGHT_STAGING_DIR")
+fn folder(key: &str) -> Option<PathBuf> {
+    env::var_os(key)
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
+}
+
+/// A disk for everything a restart may lose, so the other volumes can be small.
+fn scratch_root() -> Option<PathBuf> {
+    folder("SIDELIGHT_SCRATCH_DIR")
+}
+
+fn staging_root() -> Option<PathBuf> {
+    folder("SIDELIGHT_STAGING_DIR")
 }
 
 // The optional working disk may outlive a server crash. Only sweep our own
@@ -494,12 +506,11 @@ async fn main() -> Result<()> {
     let address = env::var("SIDELIGHT_LISTEN")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse::<std::net::SocketAddr>()?;
-    let _ = rustls::crypto::ring::default_provider().install_default();
     if cmd == "healthcheck" {
-        let client = reqwest::Client::builder()
+        let client = reqwest12::Client::builder()
             .timeout(Duration::from_secs(2))
             .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
+            .redirect(reqwest12::redirect::Policy::none())
             .build()?;
         let response = client
             .get(format!("http://{}/healthz", health_address(address)))
@@ -515,6 +526,7 @@ async fn main() -> Result<()> {
              Omit both in embedded mode."
         )
     })?;
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let state = location("SIDELIGHT_STATE_DIR", "/state");
     let _data_lock = lock_volume(&data, "library.lock")?;
     let _state_lock = lock_volume(&state, "server.lock")?;
@@ -523,19 +535,36 @@ async fn main() -> Result<()> {
         .map(prepare_staging)
         .transpose()
         .context("check SIDELIGHT_STAGING_DIR and its permissions")?;
+    let scratch = scratch_root();
+    let _scratch_lock = scratch
+        .as_deref()
+        .map(|root| lock_volume(root, "server.lock"))
+        .transpose()
+        .context("check SIDELIGHT_SCRATCH_DIR and its permissions")?;
     let token = auth::token(&data, true)?;
     prepare_accounts(&state)?;
-    for child in ["enrollment", "devices", "tmp", "assets", "exports"] {
+    control::clear_trials(&state);
+    for child in ["enrollment", "devices", "assets"] {
         private_dir(&state.join(child))?;
+    }
+    let catalog_scratch = scratch.clone();
+    let scratch = scratch.unwrap_or_else(|| state.clone());
+    for child in ["tmp", "exports"] {
+        private_dir(&scratch.join(child))?;
     }
     devices::init(&state)?;
     assets::init(&state)?;
-    ops::init(&data, &state)?;
+    let certificates = folder("SIDELIGHT_CERTIFICATES_DIR");
+    let work = folder("SIDELIGHT_CERTIFICATES_WORK_DIR");
+    let mounted = assets::mounted::Mounted::prepare(certificates, work, &scratch)
+        .context("check SIDELIGHT_CERTIFICATES_DIR and SIDELIGHT_CERTIFICATES_WORK_DIR")?;
+    ops::init(&data, &scratch)?;
     let listener = tokio::net::TcpListener::bind(address).await?;
-    let catalog = catalog::Catalog::open(&data).await?;
+    let catalog = catalog::Catalog::open(&data, catalog_scratch.as_deref()).await?;
     let s = Arc::new(AppState {
         data,
         state,
+        scratch,
         network,
         catalog,
         gate: Mutex::new(()),
@@ -543,6 +572,7 @@ async fn main() -> Result<()> {
         control: Default::default(),
         sources: Default::default(),
         unsaved: Default::default(),
+        mounted,
         stop: tokio::sync::watch::channel(false).0,
     });
     // A failed cleanup leaves the slot fenced off by the durable marker.
@@ -550,17 +580,23 @@ async fn main() -> Result<()> {
     if devices::recover(&s).is_err() {
         eprintln!("Device removal is incomplete. Check server storage, then retry Remove device.");
     }
+    // Before the first job, which may sign with one.
+    assets::mounted::load(&s).await;
     let app = routes(s.clone(), token);
+    let certificates = tokio::spawn(assets::mounted::follow(s.clone()));
     let sources = tokio::spawn(sources::run(s.clone()));
     let worker = tokio::spawn(ops::run(s.clone()));
     let library = s.catalog.clone();
     let details = tokio::spawn(async move { library.fill_in(Duration::from_secs(60)).await });
+    let library = s.catalog.clone();
+    let shared = s.clone();
+    let follow = tokio::spawn(async move { library.follow(shared).await });
     let result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown(s.stop.clone()))
         .await;
     s.stop.send_replace(true);
     s.control.shutdown().await;
-    for task in [sources, details] {
+    for task in [sources, details, follow, certificates] {
         task.abort();
         let _ = task.await;
     }
@@ -588,9 +624,10 @@ async fn test_state(root: &Path) -> Shared {
     }
     devices::init(&state).unwrap();
     ops::init(&data, &state).unwrap();
-    let catalog = catalog::Catalog::open(&data).await.unwrap();
+    let catalog = catalog::Catalog::open_local(&data).await.unwrap();
     Arc::new(AppState {
         data,
+        scratch: state.clone(),
         state,
         network: None,
         catalog,
@@ -599,6 +636,7 @@ async fn test_state(root: &Path) -> Shared {
         control: Default::default(),
         sources: Default::default(),
         unsaved: Default::default(),
+        mounted: Default::default(),
         stop: tokio::sync::watch::channel(false).0,
     })
 }

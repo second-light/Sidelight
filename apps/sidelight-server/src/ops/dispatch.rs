@@ -118,8 +118,8 @@ impl Receipt {
     }
 }
 
-pub(super) fn clean(state: &Path, l: &Ledger, startup: bool) -> Result<()> {
-    for entry in fs::read_dir(state.join("exports"))? {
+pub(super) fn clean(scratch: &Path, l: &Ledger, startup: bool) -> Result<()> {
+    for entry in fs::read_dir(scratch.join("exports"))? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(id) = name
@@ -138,7 +138,7 @@ pub(super) fn clean(state: &Path, l: &Ledger, startup: bool) -> Result<()> {
         }
     }
     if startup {
-        for entry in fs::read_dir(state.join("tmp"))? {
+        for entry in fs::read_dir(scratch.join("tmp"))? {
             let entry = entry?;
             if entry.file_type()?.is_dir()
                 && entry
@@ -171,7 +171,7 @@ pub(super) async fn download(State(s): State<Shared>, Param(id): Param<String>) 
     opts.custom_flags(libc::O_NOFOLLOW);
     let Ok(file) = opts
         .read(true)
-        .open(s.state.join("exports").join(format!("{id}.ipa")))
+        .open(s.scratch.join("exports").join(format!("{id}.ipa")))
         .await
     else {
         return missing();
@@ -330,8 +330,14 @@ async fn execute(
             return Receipt::refused("target_changed");
         }
     }
+    // Kept to the end of the job, so a renewal meanwhile doesn't take it away.
+    let mounted = job.options["certificateId"].as_str();
+    let mounted = mounted.and_then(|id| s.mounted.hold(id));
     if !assets::present(s, &job.options) {
-        return Receipt::refused("asset_missing");
+        return match assets::awaited(s, &job.options) {
+            true => Receipt::retry("asset_missing"),
+            false => Receipt::refused("asset_missing"),
+        };
     }
     let Ok(app) = s.catalog.get(&job.app_id).await else {
         return Receipt::retry("archive_unavailable");
@@ -348,7 +354,7 @@ async fn execute(
     }
     let Ok(tmp) = tempfile::Builder::new()
         .prefix(".server-job-")
-        .tempdir_in(s.state.join("tmp"))
+        .tempdir_in(s.scratch.join("tmp"))
     else {
         return Receipt::retry("no_space");
     };
@@ -364,7 +370,7 @@ async fn execute(
         return Receipt::retry("internal_error");
     }
     // The helper copies it and checks the copy.
-    let Ok(ipa) = s.catalog.file(&app.id).await else {
+    let Ok(ipa) = s.catalog.file(&app.id, &dir.join("app.ipa")).await else {
         return Receipt::retry("archive_unavailable");
     };
     let mut stop = s.stop.subscribe();
@@ -385,7 +391,7 @@ async fn execute(
         return Receipt::retry("interrupted");
     }
     let result = dir.join("result.json");
-    // Keep the receipt and finished export on /state for atomic publication.
+    // Keep the receipt and finished export on one disk for atomic publication.
     // Unpacking and repacking can use a separate quota-backed disk. The parent
     // owns the scratch directory so a killed helper doesn't strand its files.
     let staging = crate::staging_root().map(|root| root.join(".sidelight-jobs"));
@@ -403,7 +409,11 @@ async fn execute(
     let Ok(scratch) = scratch.tempdir_in(staging) else {
         return Receipt::retry("no_space");
     };
-    let Ok(mut child) = crate::helper()
+    let mut helper = crate::helper();
+    if let Some(mounted) = &mounted {
+        helper.env("SIDELIGHT_MOUNTED_ASSETS_DIR", mounted.path());
+    }
+    let Ok(mut child) = helper
         .arg("execute")
         .arg(&d.dir)
         .arg(dir.join("request.json"))
@@ -449,7 +459,7 @@ async fn execute(
     let receipt = receipt.checked(job);
     if job.action == "export" && receipt.status == "succeeded" {
         let signed = dir.join("signed.ipa");
-        let dest = s.state.join("exports").join(format!("{}.ipa", job.id));
+        let dest = s.scratch.join("exports").join(format!("{}.ipa", job.id));
         if !fs::symlink_metadata(&signed).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
             || fs::rename(signed, dest).is_err()
         {

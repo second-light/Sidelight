@@ -1,6 +1,6 @@
 # Run the Sidelight library in Docker
 
-Keep several builds of an app, give other clients one authenticated download link and switch that link back to an older IPA when needed. The web page and the server run in separate containers. The web proxy serves both the page and the API at one address, including for native clients.
+Keep several builds of an app, give other clients one authenticated download link and switch that link back to an older IPA when needed. The web page and the server run in separate containers. The web proxy serves both the page and the API at one address, including for native clients. See also the [Helm chart for Kubernetes](../charts/sidelight/README.md).
 
 **The same server can also install, update and refresh apps on your Apple devices, with every desktop computer switched off.** You [set up each device once](server-worker.md). This page covers the library, which works without any device. See the [architecture decisions](adr/README.md) for why.
 
@@ -52,7 +52,7 @@ Import each release separately. Every distinct archive has its own SHA-256 ID, e
 
 ## Choose storage
 
-Run **one server per library**. Many clients can use that process. A private directory holds both the files and the metadata. [ADR 0003](adr/0003-immutable-ipa-storage.md) explains the single-writer design and when a PostgreSQL service would be useful.
+A private directory or a private bucket holds both the files and the metadata. **Run one server per directory.** [Several servers can share a bucket](#several-servers-on-one-bucket). Many clients can use each server. [ADR 0003](adr/0003-immutable-ipa-storage.md) explains the design and when a PostgreSQL service would be useful. Switching storage does not migrate files. Retain the original volume or bucket until the replacement has been verified.
 
 ### Docker volume or local path
 
@@ -84,10 +84,74 @@ links inside the payload. The helper skips links that point outside a tweak when
 - **In Compose**, put `SIDELIGHT_STAGING_DIR` in the [settings file](#settings-file), with the absolute path of an existing, private
   directory owned by `65532:65532` with mode `0700`. Set a disk quota on the host first, then add `:compose.staging.yaml` to the end of the
   file's `COMPOSE_FILE` line, or `COMPOSE_FILE=compose.yaml:compose.staging.yaml` if it has none. The bind mount alone does not set a quota.
+- **In Kubernetes**, set `staging.enabled` in the [Helm chart](../charts/sidelight/README.md). Use a StorageClass that enforces
+  capacity and supports the Pod's group permissions, and adjust the size for your workload.
 
-This mounts the working disk at `/staging` for the API container only. At startup, the server locks
+Both options mount the working disk at `/staging` for the API container only. At startup, the server locks
 `/staging/.sidelight-jobs` and clears interrupted signing jobs. Without a separate mount, the helper works
 under the job's private directory in `/state/tmp` and shares that disk's free space. Keep either location private.
+
+`SIDELIGHT_SCRATCH_DIR` moves everything else a restart may lose to a disk of its own: interrupted jobs, finished exports
+and, with S3, uploads and downloads on their way to the bucket. Point `TMPDIR` at its `tmp` folder as well. The Helm chart
+does both when the library is in S3. If the disk is emptied, exports have to be made again. Nothing else is affected.
+
+### S3-compatible storage
+
+S3 uses the same [followed-app retention settings](server-worker.md#limit-what-followed-apps-keep) as local storage.
+Set `SIDELIGHT_FOLLOWED_APP_MAX_MB=-1` and `SIDELIGHT_FOLLOWED_TOTAL_MAX_MB=-1` to keep release counts
+without limiting their combined size.
+
+Use an existing private bucket and a dedicated prefix with consistent listing. Grant the API credentials list access for the prefix and read, write and delete access to its objects. Put the access key ID and secret access key in separate files outside this folder, one value per file. On Linux, [Compose file secrets](https://docs.docker.com/compose/how-tos/use-secrets/) must be readable by the container user. For example, keep the files owned by UID 65532 with mode 0400 inside a private directory. Do not put credential values in environment variables.
+
+Put these in the [settings file](#settings-file), replacing the example host, region, bucket and paths. The endpoint is the service origin. The API uses path-style requests.
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.s3.yaml
+SIDELIGHT_S3_ENDPOINT=https://s3.example.org
+SIDELIGHT_S3_REGION=garage
+SIDELIGHT_S3_BUCKET=private-apps
+SIDELIGHT_S3_PREFIX=sidelight
+SIDELIGHT_S3_ACCESS_KEY_FILE=/etc/sidelight/access-key
+SIDELIGHT_S3_SECRET_KEY_FILE=/etc/sidelight/secret-key
+```
+
+Then run `docker compose up -d --no-build --wait`. The [S3 overlay](../compose.s3.yaml) sets the API's storage options and mounts both secrets. If `COMPOSE_FILE` is already set, add `:compose.s3.yaml` to its end. Keep HTTPS enabled. The test-only `SIDELIGHT_S3_ALLOW_HTTP=true` option exists for an isolated disposable object server.
+
+The bucket holds the original IPAs, records and default choices. The local volume still holds the list of apps [the server manages](server-worker.md#back-up), so back it up together with `/state`. It also holds the token and temporary transfers. Keep this volume across restarts or provide a managed token. A fresh disk with no managed token generates a new password. Allow transfers to finish, then stop the old API cleanly before starting its replacement. Back up the bucket separately with writes stopped.
+
+- If startup reports a damaged record, keep the original intact and restore from a known-good backup. The server refuses to hide missing archives.
+
+#### Several servers on one bucket
+
+Servers with the same bucket and prefix share one library: the apps and which version is the default. Each still needs its
+own `/data` and `/state`, and looks after its own devices, token and followed apps. Never give two servers a copy of the
+same `/data` or `/state`.
+
+- A change made on one server shows on the others within about a minute.
+- An app that one server needs for its devices can't be deleted by another. Each server renews that claim daily. If a server
+  is gone for good, its claims end after 30 days.
+- **Limits on followed apps count the whole library,** so give every server the same ones. Otherwise the strictest one
+  decides what is removed.
+- The bucket must list an object as soon as it's written, as Amazon S3 and a one-node Garage do. The servers' clocks have to be right within
+  a few minutes.
+- If a server stops in the middle of a deletion, that one app can't be installed or chosen for up to 15 minutes. Everything else goes on.
+- A lost `/data` folder doesn't lock the library. The replacement server just opens it.
+- Anyone with the bucket's keys can change the library for all of the servers. Give them only to servers you trust equally.
+
+Don't share a prefix with another program, or with a server built before this was supported. Those don't check for others.
+
+### Kubernetes
+
+The [Helm chart](../charts/sidelight/README.md) deploys the web page and server together in one Pod, with the library on a volume or in S3.
+
+Read its page first, because the images, storage and secrets have to be ready. Your private gateway must preserve the `Host`,
+`Origin`, `Upgrade` and `Authorization` headers. If your cluster restricts outbound traffic, allow the Pod to use DNS and make
+outbound HTTPS connections. Its Tailscale connections may need more.
+
+If you write your own manifests, use one replica with a `Recreate` strategy, dedicated writable storage at `/data` and `/state`, and UID and
+GID 65532. Prefer `ReadWriteOncePod` where it's supported, and check that the filesystem provides the operations listed above.
+
+Use a [mounted Secret](https://kubernetes.io/docs/concepts/configuration/secret/) with a readable token file and set `SIDELIGHT_TOKEN_FILE` to its path. This avoids remount issues on PVCs where [fsGroup changes permissions](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/) and the API rejects a group-accessible generated token. Point an HTTP readiness probe at `/healthz` on port 8080, or run `/usr/local/bin/sidelight-server healthcheck` as an exec probe in the API container. Neither probe needs the token.
 
 ### Managed owner token
 
@@ -114,7 +178,7 @@ docker run -d --name sidelight-server-only -p 127.0.0.1:8788:8080 \
 docker exec sidelight-server-only sidelight-server token
 ```
 
-Compose puts the two services on a private network. The API also has a network for outbound connections: to app downloads, Apple and Tailscale. Only the web service publishes a port, on this computer's loopback address. With [`compose.tailscale.yaml`](../compose.tailscale.yaml), both services and the Tailscale sidecar join the namespace held by `network`. No port is published. The page then opens only at its Tailscale address, not at `127.0.0.1:8787`. When using a different orchestrator, give the web container a writable temporary filesystem at `/tmp` if its root is read-only.
+Compose puts the two services on a private network. The API also has a network for outbound connections: to S3, app downloads, Apple and Tailscale. Only the web service publishes a port, on this computer's loopback address. With [`compose.tailscale.yaml`](../compose.tailscale.yaml), both services and the Tailscale sidecar join the namespace held by `network`. No port is published. The page then opens only at its Tailscale address, not at `127.0.0.1:8787`. When using a different orchestrator, give the web container a writable temporary filesystem at `/tmp` if its root is read-only.
 
 To move the images to a trusted host that can't download them, run `docker image save -o sidelight-images.tar ghcr.io/second-light/sidelight-server ghcr.io/second-light/sidelight-web` on the build host and `docker image load -i sidelight-images.tar` on the target. Use images matching the target architecture. Transfer the Compose files separately. The archive contains no library data.
 
@@ -171,7 +235,7 @@ All other requests, including the web assets, require authentication. A native c
 
 | Under `/api/v1` | Response |
 | --- | --- |
-| `GET /capabilities` | Read the upload limit and check `install`, `refresh`, `update` and `export` before offering each action. |
+| `GET /capabilities` | Read the upload limit and check `install`, `refresh`, `update` and `export` before offering each action. `signInCopy` says whether the server takes an Apple sign-in from the desktop app. |
 | `GET /apps` | An `apps` array with a row for each immutable archive, newest first. `platform` is `ios` or `tvos`, and is missing if the server can't tell. `hasIcon` says whether the next route has a picture. Older servers send neither. |
 | `GET /apps/{id}/icon` | The app's icon as a PNG, at most 1024 pixels wide. 404 `no_icon` if there is none. |
 | `POST /apps` | Send the raw IPA as `application/octet-stream`. Returns 201 with metadata. An identical upload returns 409. |
@@ -184,7 +248,7 @@ All other requests, including the web assets, require authentication. A native c
 | `GET /sources` | The apps this server follows. |
 | `POST /sources` | Preview, import, follow or check a [public link](server-worker.md#get-apps-from-a-link), stop following it, or turn its updates on or off for one device. Send JSON with an `action`. With several devices, include `deviceId` when changing device updates. |
 | `POST /setup` | Read or run the [setup steps](server-worker.md#2-set-up-a-device) for a device. Send its `deviceId`. Steps run only if the server allows web setup. When `network` is `external`, skip `link`. **The reply can hold a one-time code or sign-in link, so never log it.** |
-| `POST /accounts` | Manage the server's Apple sign-ins, look up teams, certificates, App IDs and what's on a device, or revoke a certificate, which needs `"confirm": true`. Send JSON with an `action`. Allow over 3 minutes for a reply. **The request can hold an Apple password or code, so never log it.** |
+| `POST /accounts` | Manage the server's Apple sign-ins, take one from the desktop app, look up teams, certificates, App IDs and what's on a device, or revoke a certificate, which needs `"confirm": true`. Send JSON with an `action`. Allow over 3 minutes for a reply. **The request can hold an Apple password, code or sign-in, so never log it.** |
 | `GET /devices` | A `devices` array, which can be empty, with `id`, `name`, `platform` (`ios` or `tvos`), `ready` and `reason`. |
 | `POST /devices` | Add a place for a device. Send JSON with `name` and `platform`. Returns 201. Pair it next. |
 | `DELETE /devices/{deviceId}` | [Remove a device](server-worker.md#remove-a-device) and everything the server keeps about it. Returns 204, 404 if it's already gone, or 409 while any work is queued or running. It can't be undone, so ask first. After a 503 or a lost reply, send the same request again. It finishes an interrupted removal, and 404 means the device is gone. |
@@ -270,13 +334,13 @@ func capabilities(api: URL, token: String) async throws -> Capabilities {
 ## Limits
 
 - One upload is limited to 1 GiB, and the API accepts up to two at a time. An upload or download has a 30-minute deadline. Make room for temporary files as well as stored versions. Browsers assemble downloads in memory. Prefer a native file download task for large archives.
-- Up to four downloads run at once. A HEAD request uses metadata only.
+- Up to four downloads run at once. Each S3 download, including a range request, stages and verifies the whole object before sending bytes. The deadline also covers this step. A HEAD request uses metadata only.
 - The server reads the main app's XML or binary Info.plist with bounded inspection. Names, bundle identifiers and versions are supplied by the file. Importing an IPA establishes neither signature validity nor installability. Only import apps from sources you trust.
 - Icons come from the PNG files that Info.plist names, up to 1 MiB each to read and 256 KiB to keep. Apple TV apps usually keep theirs in a compiled asset catalog, which the server doesn't read. The library page then shows the icon of the same app for iPhone, or a letter.
-- Apps stored by an older version get their platform and icon once, in the background after the first start. The server reads each file again for this. If storage is out of reach, it tries again later.
+- Apps stored by an older version get their platform and icon once, in the background after the first start. The server reads each file again for this, so an S3 library is downloaded once. If storage is out of reach, it tries again later.
 
 ## Verify locally
 
-In a copy of the code, build the images with `docker compose --env-file /dev/null build` first. Run `python3 tools/test-store.py` from the repository root to exercise the API alone and behind the proxy with synthetic archives. It creates its own randomly named Compose project on a loopback port, replaces both containers, checks persistence and removes only its test project and volume. It doesn't contact a real device.
+In a copy of the code, build the images with `docker compose --env-file /dev/null build` first. Run `python3 tools/test-store.py` from the repository root to exercise the API alone and behind the proxy with synthetic archives. It creates its own randomly named Compose project on a loopback port, replaces both containers, checks persistence and removes only its test project and volume. It doesn't contact a real device. For the S3 path, first run `docker pull dxflrs/garage:v2.1.0@sha256:4c9b34c113e61358466e83fd6e7d66e6d18657ede14b776eb78a93ee8da7cf6a`, then `python3 tools/test-store-s3.py`. The test creates a private single-node Garage bucket with random credentials, shares the bucket between two servers, starts twice with fresh API volumes, compares the original IPA bytes and verifies that rollback and deletion survive. It removes its own project after the run.
 
 Run `cargo test --locked -p sidelight-server` for the server's own tests, and `node --test tools/test-library.mjs` for how the page groups and orders versions.

@@ -19,7 +19,7 @@ off**. It reaches each device over Tailscale, and you control it from a web page
 
 ## What you need
 
-- A Linux server that stays on, with Docker and its Compose plugin, 2.24.4 or later (`docker compose version` shows it). Docker Desktop on
+- A Linux server that stays on, with Docker and its Compose plugin, 2.24.4 or later (`docker compose version` shows it), or Kubernetes. Docker Desktop on
   the computer you use for setup won't do, because it stops with that computer.
 - **A Tailscale network whose settings you can change.** It gives the server a private HTTPS address and a way to reach your devices.
   If you'd rather use your own gateway, see [Other ways to connect](#other-ways-to-connect).
@@ -34,6 +34,9 @@ off**. It reaches each device over Tailscale, and you control it from a web page
 [Upgrade from three images](#upgrade-from-three-images) if it still has a separate worker.
 
 ## Set up once
+
+**On Kubernetes,** use the [Helm chart](../charts/sidelight/README.md) for the server commands and settings, including Tailscale's
+operator. The access rules and the steps on the web page, computer and devices are the same as here.
 
 Get the server's Compose files, then run every server command from this folder, in a private terminal that isn't being recorded.
 
@@ -66,6 +69,9 @@ One Tailscale container carries the web page in and the connections to your devi
    }
    ```
 
+   **On Kubernetes,** use two tags instead: `tag:sidelight-web` in the first rule and `tag:sidelight-egress` in the second. The operator has to
+   own both.
+
    The server needs every TCP port on a device, because the device picks some of them each time.
 
    **Before you start the server, remove any rule that lets others reach everything,** including the one a new Tailscale network usually comes
@@ -86,7 +92,7 @@ SIDELIGHT_TAILSCALE_HOSTNAME=sidelight
 ```
 
 Compose reads this [settings file](server-store.md#settings-file) for every command, in any terminal. Without the first line, `up` starts the server
-without this connection.
+without this connection. If your library uses S3, add `:compose.s3.yaml` to the end of that line.
 
 With this connection, the page opens only at the server's Tailscale address. `http://127.0.0.1:8787` on the server itself no longer works.
 
@@ -148,7 +154,7 @@ The server makes its own pairing. The computer's own trust record isn't copied.
 On the TV, the server is listed as **Sidelight Server**. Paired this way, it's separate from any pairing the desktop app has with the same TV.
 If the page loses the connection, open **Device setup** again. It shows whether the pairing was saved.
 
-**If no TV is found,** the server probably can't hear the TV's network. That is usual in Docker.
+**If no TV is found,** the server probably can't hear the TV's network. That is usual in Docker and Kubernetes.
 [Copy the pairing from the desktop app](#copy-the-pairing-from-the-desktop-app) or [use a pairing file](#if-the-server-cant-find-the-apple-tv) instead.
 
 #### Copy the pairing from the desktop app
@@ -192,7 +198,7 @@ lead to an app being installed on another device.
 #### If the server can't find the Apple TV
 
 A TV announces its pairing screen with Bonjour, also called mDNS. **These announcements stay on the TV's own network.** Tailscale doesn't carry them,
-and neither do the networks Docker normally gives a container. Only pairing needs them. Afterwards, the server
+and neither do the networks Docker and Kubernetes normally give a container. Only pairing needs them. Afterwards, the server
 reaches the TV through Tailscale.
 
 **The simplest way around it** is to [copy the pairing from the desktop app](#copy-the-pairing-from-the-desktop-app).
@@ -217,7 +223,7 @@ If sending is interrupted, open **Device setup** again to see whether the pairin
 your browser or the host to be there. An mDNS reflector alone isn't enough either: it passes the announcements on, but the server refuses a TV on
 a network it isn't directly connected to.
 
-If you already have a Docker network attached to the TV's network, [connect the server to it](../deploy/APPLE-TV.md). Sidelight doesn't
+If you already have a Docker or Kubernetes network attached to the TV's network, [connect the server to it](../deploy/APPLE-TV.md). Sidelight doesn't
 create one for you. For one or two TVs, the other ways are less work.
 
 ### 3. Sign in to Apple
@@ -227,13 +233,37 @@ at `localhost`. If Apple asks for a code, type it within three minutes, or ask f
 sign in again the same way.
 
 **Your Apple password passes through Tailscale's container, or your own gateway, and both Sidelight containers.** They don't keep it. Sign in
-only on a server you control, over HTTPS. No sign-in is copied from Sidelight on a desktop, and its sign-ins don't change.
+only on a server you control, over HTTPS.
 
 To keep the password away from the web page and gateway, sign in from a terminal instead. It isn't shown as you type it.
 
 ```sh
 docker compose exec api sidelight-cli account login
 ```
+
+#### Copy the sign-in from the desktop app
+
+If Sidelight on a computer is already signed in, the server can use that sign-in. This also helps when Apple is turning new
+sign-ins away.
+
+1. On that computer, open **Settings → Home server → Copy Apple sign-in**.
+2. Choose the Apple ID, then **Continue**.
+3. Enter the server's HTTPS address and owner token, then **Continue**.
+4. Check both, then choose **Copy sign-in**. The server asks Apple about it first, which can take a minute.
+
+Your password isn't needed or sent. Both the server and the desktop app need a version that has this.
+
+**The two then share one sign-in, and Apple sees them as one computer:**
+
+- **If Apple ends it, both stop refreshing** until you sign in again on each. If you depend on the desktop app's refreshes and can sign in on
+  the server's page, do that instead.
+- Removing the account from one doesn't sign out the other.
+- The server never replaces a sign-in that still works. To copy a newer one, sign out on the server first.
+- On the server, a newly copied account becomes the one used for new installs.
+- Don't sign in from a terminal on the server while a copy is under way.
+- Signing certificates aren't copied. The server makes its own [when you allow it](#4-allow-device-changes).
+
+#### Several accounts or teams
 
 **If you use several accounts or teams,** the one you select is used for new installs. An app already installed keeps the team that
 signed it, so switching doesn't affect its refreshes. Stay signed in to every account that has apps on a device: signing out
@@ -309,8 +339,8 @@ If you can't use the desktop app, there is a [manual way with a Mac and SSH](ser
 
 ### Other ways to connect
 
-Without `compose.tailscale.yaml`, the server makes its own Tailscale connections, as earlier versions did. Leave `COMPOSE_FILE`
-unset. The differences are:
+Without `compose.tailscale.yaml`, the server makes its own Tailscale connections, as earlier versions did. Leave `COMPOSE_FILE` unset, and
+add `-f compose.yaml -f compose.s3.yaml` after `docker compose` if you use S3. The differences are:
 
 - **You need your own HTTPS address,** with a certificate your computer trusts. [Set it up first](server-store.md#remote-access). Setup sends the
   owner token and pairings through it, so plain HTTP isn't accepted.
@@ -407,7 +437,7 @@ Some things outside the server you remove yourself:
 - **On an Apple TV,** remove **Sidelight Server** under **Settings → Remotes and Devices → Remote App and Devices**. If you copied the pairing from the
   desktop app, the entry is **Sidelight** instead, and **removing it cuts off the desktop app too**.
 - **In Tailscale,** take the device's address out of the server's access rules. If the server [made its own connection](#other-ways-to-connect) for
-  this device, remove that from the admin console too.
+  this device, remove that from the admin console too. On Kubernetes, also remove the device's Service and its entry in the list.
 - **Old backups** still contain the pairing.
 
 **If you remove the first device a new server came with,** remove `SIDELIGHT_DEVICE_ADDRESS` from your settings too. It applies only to that device, never
@@ -458,7 +488,28 @@ You can sign with your own `.p12` instead of an Apple ID. Its profile must inclu
 - **The server can't refresh or renew these apps.** When the certificate or profile ends, the app stops opening. Before then, choose
   **Stop managing** and install it again with newer files.
 - The server uses the `.p12` password once, then deletes the password and the `.p12`. **It keeps the signing key** so that it can sign,
-  and so do your backups.
+  and so do your backups. A [mounted certificate](#mount-a-certificate-from-a-secret) avoids this.
+
+#### Mount a certificate from a Secret
+
+On Kubernetes the certificate can come from a Secret instead, for example one that the External Secrets Operator keeps up to date.
+The [chart's README](../charts/sidelight/README.md#your-own-certificates) shows how. Anywhere else, mount a folder and set
+`SIDELIGHT_CERTIFICATES_DIR` to its path in the container. Inside, make one folder for each certificate, holding its `.p12`, its profiles and a
+file named `password`. Leave out `password` if the `.p12` has none.
+
+- **On Kubernetes the key never goes in `/state`,** so it isn't in your backups. The server opens it in a folder in memory, which it clears at
+  each start. Anywhere else, set `SIDELIGHT_CERTIFICATES_WORK_DIR` to a folder in memory for the same. The server's user, UID and GID 65532, must
+  be able to write there. Without it, the opened key is in `SIDELIGHT_SCRATCH_DIR`, or in `/state` if that isn't set either.
+- The certificate is listed under **Signing files**, marked **From the server's setup**. It can't be deleted there.
+- **The server looks for changes every minute.** A job that is already running finishes with the certificate it started with. A renewed certificate takes over from the old one if the
+  folder's name and the team are the same. Apps already installed keep their old signature until you install them again.
+- If the new files can't be used, the certificate before them stays in use until the server restarts. The server's log says why, with the
+  [same codes as an upload](../apps/sidelight-server/openapi.json), or `p12_missing`, `p12_repeated`, `profile_missing` or `too_large`.
+- An expired certificate can't be opened again after a restart.
+- While a certificate can't be opened, automatic updates that need it are tried again every 30 minutes. Anything you start yourself is refused,
+  so start it again once the certificate is back.
+- To remove a certificate, take its folder away and restart the server.
+- A new line at the end of the `password` file is ignored.
 
 ### Choose which add-ons to keep
 
@@ -519,7 +570,8 @@ Open **Sources** in the library and paste a public `https://` link to one of the
 - an AltStore-style source. Apps it marks for Apple TV are listed with **tvOS**. If an app has a file for each kind of
   device and the source marks them, or their names tell them apart, both are listed
 
-Choose the app and import it, then install it as usual. The link can't contain a password, a token or anything after a `?`.
+Tick one or more files and import them, then install the app as usual. They're imported one at a time, so keep the page
+open until they finish. The link can't contain a password, a token or anything after a `?`.
 Private repositories and addresses on your own network don't work. Following compares version numbers inside the IPA.
 If a second beta or a final release uses the same version number, import that build manually. Automatic GitHub device
 updates also require a numeric release tag matching that version, optionally starting with `v`.
@@ -548,7 +600,8 @@ each device. Apps that contain your signing key can't have it.
 ### Limit what followed apps keep
 
 Put these in the [settings file](server-store.md#settings-file) and run `docker compose up -d --no-build --wait`. Then check the counters in
-**Sources**.
+**Sources**. The limits are the same for a library in S3, where they count
+[everything the servers sharing it added](server-store.md#several-servers-on-one-bucket). On Kubernetes, use `followedSources` in the chart.
 
 | Setting | Default | What it controls |
 | --- | ---: | --- |
@@ -559,7 +612,7 @@ Put these in the [settings file](server-store.md#settings-file) and run `docker 
 | `SIDELIGHT_FOLLOWED_TOTAL_MAX_MB` | 10000 | Their combined size in MB |
 
 **Use `-1` to remove any one limit.** Empty or unset uses the default. One MB is 1,000,000 bytes.
-To keep five automatic releases per app with no other retention or subscription count limit, use
+To keep five automatic releases per app on S3 with no other retention or subscription count limit, use
 these Compose settings. Set the second line to `-1` too if you want to keep every release.
 
 ```dotenv
@@ -655,7 +708,8 @@ renewal needs manual confirmation.
 Common reasons for needing attention:
 
 - **The device can't be reached.** Turn Tailscale on. An iPhone or iPad must also join a Wi-Fi network, because mobile data alone
-  [isn't enough](refresh-from-anywhere.md). Check that the access rules let the server's tag reach this device's current address.
+  [isn't enough](refresh-from-anywhere.md). Check that the access rules let the server's tag reach this device's current address. On
+  Kubernetes, the device also needs its own Service.
 - **Apple ended the sign-in.** Choose **Apple ID** on the page and sign in again with the account
   that signed the app, then start the action again.
 - **Apple turns this version of Sidelight away,** whatever email and password you type. Apple has changed something, so
@@ -702,7 +756,7 @@ stops before anything is installed and tries again later.
 | Storage | Holds | If someone copies it |
 | --- | --- | --- |
 | `/state` | Every device's pairing, any Tailscale connections the server made itself, Apple sessions, signing keys, signing files, and records of the apps it installed | They may be able to reach your devices, use your Apple session and sign apps as you |
-| `/data` | The owner token, the lists of apps the server manages and follows, and your IPAs | They can use the server and install apps on your devices |
+| `/data` | The owner token, the lists of apps the server manages and follows, and, without S3, your IPAs | They can use the server and install apps on your devices |
 | `tailscale-state` | The Tailscale container's sign-in | They can join your Tailscale network as the server and reach whatever its tag can |
 
 **The owner token is the key to everything.** Whoever has it can install apps on every device, download signed files and your signing key,
@@ -725,6 +779,7 @@ apart. Import apps and signing files only from sources you trust, and let only p
 
 **Back up `/data` and `/state` together,** with the server stopped. Do it before you upgrade or change the team. The
 second file holds your keys and Apple sign-ins, so keep both private.
+If you use S3, back up the bucket at the same time.
 
 ```sh
 docker compose stop
@@ -734,6 +789,8 @@ docker compose start
 
 **Keep a copy of your `.env` file with them.** Without its settings, a restored server refreshes nothing.
 
+- **S3 doesn't replace the `/data` backup.** The list of managed apps is only in `/data`, on purpose: another server using the
+  same bucket must not start changing your devices.
 - **If `/data` is lost,** refreshes stop. With `/state` intact, choose **Install** for the exact version on the device, with the same
   install options, and the server takes the app back if its record matches. If the IPA was lost too, import the same file first.
 - **If `/state` is lost, the server can't refresh or update the apps it already installed.** You also have to pair every device and sign in
@@ -799,7 +856,7 @@ Earlier builds had separate `sidelight-api` and `sidelight-worker` images. The n
 
 1. **Wait until nothing is queued or running.** The new server doesn't read unfinished work from `/jobs`.
 2. Stop the old version with the same Compose files you started it with, and don't add `--volumes`.
-3. **Back up the `library`, `worker-state` and `jobs` volumes together.**
+3. **Back up the `library`, `worker-state` and `jobs` volumes together,** and the S3 bucket if you use one.
 4. Get the new version with `git pull`, then run `docker compose pull`. Drop `-f compose.worker.yaml` from your commands, because that file is gone.
 5. Put the settings you used in the [settings file](server-store.md#settings-file), leaving out any you didn't use.
    `SIDELIGHT_ALLOW_DEVICE_WRITES=1` has to be there, or refreshes stop. `SIDELIGHT_TEAM_ID` and `SIDELIGHT_DEVICE_ADDRESS` must be **exactly

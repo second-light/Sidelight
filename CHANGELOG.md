@@ -4,6 +4,18 @@ Newest first. Most entries link to the document that explains how the change wor
 
 ## [Unreleased]
 
+### Added
+- **Copy an Apple sign-in to your server.** Settings → Home server → Copy Apple sign-in gives the server the sign-in this
+  computer already has, without the password. The server checks it with Apple before it keeps it. The two then share one
+  sign-in, so if Apple ends it, both stop. ([server-worker.md](docs/server-worker.md#copy-the-sign-in-from-the-desktop-app))
+- **The server can keep its library in S3 storage,** such as Garage or AWS, and several servers can share one bucket.
+  ([server-store.md](docs/server-store.md))
+- **A Helm chart runs the server on Kubernetes.** With S3 it needs only a small claim for its own state.
+  ([the chart's README](charts/sidelight/README.md))
+- **Your own certificate can come from a Kubernetes Secret,** including one from the External Secrets Operator. The key
+  stays in memory and a renewed certificate needs no restart. ([the chart's README](charts/sidelight/README.md#your-own-certificates))
+- **The server imports several files at once** from a GitHub release or a source. If one is refused, the rest still go on.
+
 ## [1.6.0] - 2026-12-31
 
 ### Added
