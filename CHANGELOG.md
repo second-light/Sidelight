@@ -4,6 +4,11 @@ Newest first. Most entries link to the document that explains how the change wor
 
 ## [Unreleased]
 
+### Fixed
+- **Windows: modern iPhones and iPads register and match provisioning profiles.** Windows reports their UDID without
+  its hyphen, so Sidelight could fail to find the device on the developer account, try to register it again without the
+  hyphen, or reject a profile that listed it.
+
 ## [1.6.0] - 2026-12-31
 
 ### Added

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use plist::{Date, Dictionary, Value};
 
 use super::MachO;
-use crate::Error;
+use crate::{Error, udid};
 
 const TEAM_ID: &str = "com.apple.developer.team-identifier";
 const KEYCHAIN_GROUPS: &str = "keychain-access-groups";
@@ -120,9 +120,10 @@ impl MobileProvision {
         self.all_devices
     }
 
-    /// Whether the device `udid` may run apps signed with it (UDIDs compared whatever their case).
+    /// Whether the device `udid` may run apps signed with it (UDIDs compared whatever their case, and with or
+    /// without the hyphen on modern 24-character hex UDIDs).
     pub fn lists(&self, udid: &str) -> bool {
-        self.all_devices || self.devices.iter().any(|d| d.eq_ignore_ascii_case(udid))
+        self.all_devices || self.devices.iter().any(|d| udid::same(d, udid))
     }
 
     /// How many devices it lists (none for one that allows all).
@@ -368,14 +369,45 @@ mod tests {
     }
 
     #[test]
-    fn lists_device_whatever_the_case() {
-        let p = load(&[(
+    fn lists_device_whatever_the_case_or_hyphen() {
+        let dashed_profile = load(&[(
             "ProvisionedDevices",
             strings(&["00008030-001A2B3C4D5E802E"]),
         )]);
-        assert!(p.lists("00008030-001a2b3c4d5e802e"));
-        assert!(!p.lists("00008030-001A2B3C4D5E8000"));
-        assert!(p.installs_on_devices());
+        assert!(dashed_profile.lists("00008030-001a2b3c4d5e802e"));
+        assert!(dashed_profile.lists("00008030001a2b3c4d5e802e"));
+        assert!(dashed_profile.lists("00008030001A2B3C4D5E802E"));
+        assert!(!dashed_profile.lists("00008030-001A2B3C4D5E8000"));
+        assert!(!dashed_profile.lists("00008030001A2B3C4D5E8000"));
+        assert!(!dashed_profile.lists("0000803-0001A2B3C4D5E802E"));
+        assert!(!dashed_profile.lists("000080300-01A2B3C4D5E802E"));
+        assert!(!dashed_profile.lists("00008030０01A2B3C4D5E802E"));
+        assert!(dashed_profile.installs_on_devices());
+
+        let compact_profile =
+            load(&[("ProvisionedDevices", strings(&["00008030001a2b3c4d5e802e"]))]);
+        assert!(compact_profile.lists("00008030-001A2B3C4D5E802E"));
+        assert!(compact_profile.lists("00008030001A2B3C4D5E802E"));
+        assert!(!compact_profile.lists("00008030-001A2B3C4D5E8000"));
+        assert!(!compact_profile.lists("0000803-0001A2B3C4D5E802E"));
+        assert!(!compact_profile.lists("000080300-01A2B3C4D5E802E"));
+
+        let legacy_and_uuid = load(&[(
+            "ProvisionedDevices",
+            strings(&[
+                "2b6f0cc904d137be2e1730235f5664094b831186",
+                "11111111-2222-3333-4444-555555555555",
+            ]),
+        )]);
+        assert!(legacy_and_uuid.lists("2B6F0CC904D137BE2E1730235F5664094B831186"));
+        assert!(!legacy_and_uuid.lists("2b6f0cc9-04d137be2e1730235f5664094b831186"));
+        assert!(legacy_and_uuid.lists("11111111-2222-3333-4444-555555555555"));
+        assert!(!legacy_and_uuid.lists("11111111222233334444555555555555"));
+
+        let empty = load(&[("ProvisionedDevices", strings(&[]))]);
+        assert!(!empty.lists("00008030-001A2B3C4D5E802E"));
+        assert!(!empty.lists("00008030001A2B3C4D5E802E"));
+        assert!(!empty.installs_on_devices());
     }
 
     #[test]
@@ -383,6 +415,8 @@ mod tests {
         let p = load(&[("ProvisionsAllDevices", true.into())]);
         assert!(p.all_devices());
         assert!(p.lists("anything"));
+        assert!(p.lists("00008030001a2b3c4d5e802e"));
+        assert!(p.lists("00008030-001A2B3C4D5E802E"));
         assert!(p.installs_on_devices());
     }
 

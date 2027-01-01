@@ -2839,6 +2839,62 @@ fn developer_services_for_an_apple_tv() {
     });
 }
 
+/// A bare 24-character hex UDID (as Windows reports) matches a registered device and is sent with a hyphen when
+/// registering a new one.
+#[test]
+fn compact_udid_matches_registered_device_and_registers_with_hyphen() {
+    let team = &TEAM.to_string();
+    let list = vec![
+        Step::Token,
+        qh(
+            "POST /services/QH65B2/ios/listDevices.action",
+            "qh-listDevices.plist",
+        ),
+        qh(
+            "POST /services/QH65B2/ios/listDevices.action",
+            "qh-listDevices.plist",
+        ),
+        qh(
+            "POST /services/QH65B2/ios/addDevice.action",
+            "qh-addDevice.plist",
+        ),
+    ];
+    let log = run(HELD, list, |dir| async move {
+        let s = developer(&dir).await.unwrap();
+        let listed = s
+            .qh_ensure_device(
+                team,
+                "Test iPhone",
+                "000080000000000000000001",
+                Platform::Ios,
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed.device_number, "00008000-0000000000000001");
+        assert_eq!(listed.name, "Test iPhone");
+
+        let added = s
+            .qh_ensure_device(team, "New iPad", "000080000000000000000099", Platform::Ios)
+            .await
+            .unwrap();
+        assert_eq!(added.name, "Test iPhone 2");
+    });
+    let joined = log.join("\n");
+    assert!(
+        !log.iter()
+            .any(|line| line.contains("not expected") || line.contains("never asked for")),
+        "{joined}"
+    );
+    assert!(
+        joined.contains("<string>00008000-0000000000000099</string>"),
+        "{joined}"
+    );
+    assert!(
+        !joined.contains("<string>000080000000000000000099</string>"),
+        "{joined}"
+    );
+}
+
 #[test]
 fn developer_refusals() {
     let team = &TEAM.to_string();
