@@ -32,8 +32,6 @@ asked for the Apple ID and password
   | 			<string>TWFkZS11cCBtYWNoaW5l</string>
   | 			<key>X-Apple-I-MD-RINFO</key>
   | 			<string>17106176</string>
-  | 			<key>X-Apple-I-SRL-NO</key>
-  | 			<string>0</string>
   | 			<key>X-Apple-I-TimeZone</key>
   | 			<string>UTC</string>
   | 			<key>X-Apple-Locale</key>
@@ -116,8 +114,6 @@ asked for the Apple ID and password
   | 			<string>YW5vdGhlcg==</string>
   | 			<key>X-Apple-I-MD-RINFO</key>
   | 			<string>17106176</string>
-  | 			<key>X-Apple-I-SRL-NO</key>
-  | 			<string>0</string>
   | 			<key>X-Apple-I-TimeZone</key>
   | 			<string>UTC</string>
   | 			<key>X-Apple-Locale</key>
@@ -200,8 +196,6 @@ asked for the Apple ID and password
   | 			<string>YW5vdGhlcg==</string>
   | 			<key>X-Apple-I-MD-RINFO</key>
   | 			<string>17106176</string>
-  | 			<key>X-Apple-I-SRL-NO</key>
-  | 			<string>0</string>
   | 			<key>X-Apple-I-TimeZone</key>
   | 			<string>UTC</string>
   | 			<key>X-Apple-Locale</key>
@@ -270,8 +264,6 @@ asked for the Apple ID and password
   | 			<string>YW5vdGhlcg==</string>
   | 			<key>X-Apple-I-MD-RINFO</key>
   | 			<string>17106176</string>
-  | 			<key>X-Apple-I-SRL-NO</key>
-  | 			<string>0</string>
   | 			<key>X-Apple-I-TimeZone</key>
   | 			<string>UTC</string>
   | 			<key>X-Apple-Locale</key>

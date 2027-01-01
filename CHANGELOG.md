@@ -4,6 +4,11 @@ Newest first. Most entries link to the document that explains how the change wor
 
 ## [Unreleased]
 
+### Fixed
+- **Signing in works again.** Since 1 January 2027 Apple calls every Apple ID and password wrong ("Your account
+  information was entered incorrectly") when a sign-in carries a serial number. Sidelight no longer sends one there.
+  ([apple-changes.md](docs/apple-changes.md#a-sign-in-with-a-serial-number--20970-for-everyone))
+
 ## [1.6.0] - 2026-12-31
 
 ### Added

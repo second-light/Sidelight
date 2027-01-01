@@ -64,7 +64,6 @@ pub struct AnisetteConfiguration {
     anisette_url: String,
     anisette_url_v3: String,
     configuration_path: PathBuf,
-    macos_serial: String,
     client_identity: Option<(String, String)>,
     set_up_serial: bool,
 }
@@ -81,7 +80,6 @@ impl AnisetteConfiguration {
             anisette_url: DEFAULT_ANISETTE_URL.to_string(),
             anisette_url_v3: DEFAULT_ANISETTE_URL_V3.to_string(),
             configuration_path: PathBuf::new(),
-            macos_serial: "0".to_string(),
             client_identity: None,
             set_up_serial: true,
         }
@@ -108,11 +106,6 @@ impl AnisetteConfiguration {
     /// The Mac to present (`X-MMe-Client-Info`, user agent) instead of the one the v3 server reports.
     pub fn set_client_identity(mut self, identity: Option<(String, String)>) -> AnisetteConfiguration {
         self.client_identity = identity;
-        self
-    }
-
-    pub fn set_macos_serial(mut self, macos_serial: String) -> AnisetteConfiguration {
-        self.macos_serial = macos_serial;
         self
     }
 
@@ -154,7 +147,6 @@ fn remote_v3(
     let mut provider = remote_anisette_v3::RemoteAnisetteProviderV3::new(
         configuration.anisette_url_v3,
         configuration.configuration_path,
-        configuration.macos_serial,
         configuration.client_identity,
     );
     provider.set_up_serial = configuration.set_up_serial;

@@ -109,7 +109,7 @@ fn headers(
         .enable_all()
         .build()
         .unwrap();
-    let mut provider = RemoteAnisetteProviderV3::new(url, dir.clone(), "0".into(), None);
+    let mut provider = RemoteAnisetteProviderV3::new(url, dir.clone(), None);
     let answer = runtime.block_on(provider.get_authentication_headers());
     let _ = std::fs::remove_dir_all(dir);
     // The log's words: the person is told the same of every server that fails
