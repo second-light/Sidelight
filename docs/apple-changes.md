@@ -27,6 +27,7 @@ The sign-in breakages since September 2026, and what fixed each:
 | 25 December | -29004 to about 19 of every 20 | new ones are set up with a serial number; if refused, up to 90 are tried, several at once | machine identity |
 | 26 December | every Apple ID called wrong, -20970 | the request names the app it signs in for | request |
 | 1 January 2027 | every Apple ID called wrong, -20970, again | the sign-in sends no serial number | request |
+| 1 January 2027 | the sign-in dropped without an answer | the sign-in calls itself `akd/1.0` | identity |
 
 Most were fixed by changing only the anisette server used or the identity presented. A route is that pair, and
 a sign-in that is refused through one route can move on to the next, as long as a working one is already in the list.
@@ -118,6 +119,13 @@ So -20970 alone doesn't show that a request gets through. Asked with an empty ad
 -80002, and one it turns away with -20970 again. Sidelight asks that way after every -20970 ([Moving on](#moving-on),
 step 3), so if Apple changes what it wants again, a right Apple ID isn't called wrong.
 
+### A sign-in that names CFNetwork (dropped without an answer)
+
+The same morning Apple began closing the connection, with no answer at all, on sign-in requests whose user agent is the
+long `akd/1.0 CFNetwork/… Darwin/…`. It built up over about half an hour, from a few requests in ten to all of them.
+Sent as `akd/1.0`, the same request is answered. So every sign-in now sends `akd/1.0` (`SHORT_USER_AGENT`), whatever
+the anisette server reports.
+
 ### A sign-in with a serial number (-20970 for everyone)
 
 Since 1 January 2027 Apple answers the password step's first request with -20970 whoever signs in, when the request
@@ -157,8 +165,8 @@ without it, and so are identities it refuses at the sign-in, which takes many tr
 (`startMachineProvisioning`) whose user agent is `akd/1.0 CFNetwork/… Darwin/…`, and taking it as `akd/1.0`
 ([iloader 1690](https://github.com/nab138/iloader/issues/1690)). It didn't happen from the Mac Sidelight is tested on:
 both were accepted. So a set-up message dropped twice without an answer is sent with `akd/1.0` (`SHORT_USER_AGENT`), and
-if Apple answers that, the identity's `state.plist` says so (`short_line`) and its sign-ins send it too. Nobody else's
-requests change.
+if Apple answers that, the rest of that set-up does too. Since 1 January 2027 every sign-in sends it
+([above](#a-sign-in-that-names-cfnetwork-dropped-without-an-answer)).
 
 `another_identity` (`login.rs`) throws the refused identity away and `new_identity.rs` looks for one Apple accepts:
 

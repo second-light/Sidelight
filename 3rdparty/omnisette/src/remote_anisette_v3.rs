@@ -163,8 +163,8 @@ pub struct AnisetteState {
         deserialize_with = "bin_deserialize_opt"
     )]
     adi_pb: Option<Vec<u8>>,
-    /// This computer's set-up only got through with `SHORT_USER_AGENT`, so sign-ins send that too.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Apple dropped this set-up's first line, so its messages go with `SHORT_USER_AGENT`.
+    #[serde(skip)]
     short_line: bool,
 }
 
@@ -292,7 +292,8 @@ const SERVER_ANSWERS: Duration = match option_env!("SIDELIGHT_TEST_SWITCHES") {
     None => Duration::from_secs(20),
 };
 
-/// For some networks Apple drops a set-up that names CFNetwork and takes this (iloader issue 1690, December 2026).
+/// Apple drops, without an answer, a sign-in that names CFNetwork and takes this (every network from 1 January 2027;
+/// some networks' set-ups from December 2026, iloader issue 1690).
 const SHORT_USER_AGENT: &str = "akd/1.0";
 
 /// The set-up session's failures on the server's side.
@@ -518,7 +519,7 @@ impl AnisetteClient {
                 one_time_password,
                 routing_info,
                 device_description: self.client_info.client_info.clone(),
-                user_agent: self.user_agent(state).into(),
+                user_agent: SHORT_USER_AGENT.into(),
                 local_user_id: encode_hex(&state.md_lu()),
                 device_unique_identifier: state.device_id(),
             }),
@@ -863,25 +864,6 @@ mod set_up {
         };
         assert_eq!(sent(true).unwrap(), "C02000000000");
         assert_eq!(sent(false), None);
-    }
-
-    #[test]
-    fn a_computer_set_up_with_the_short_line_keeps_sending_it() {
-        let mut state = AnisetteState::new();
-        state.short_line = true;
-        state.adi_pb = Some(vec![0]); // only a finished set-up is saved
-        let mut saved = Vec::new();
-        plist::to_writer_xml(&mut saved, &state).unwrap();
-        let client = AnisetteClient {
-            client_info: AnisetteClientInfo {
-                client_info: CURRENT_MAC_CLIENT_INFO.into(),
-                user_agent: CURRENT_MAC_USER_AGENT.into(),
-            },
-            url: String::new(),
-            lookup: String::new(),
-        };
-        assert_eq!(client.user_agent(&plist::from_bytes(&saved).unwrap()), SHORT_USER_AGENT);
-        assert_eq!(client.user_agent(&AnisetteState::new()), CURRENT_MAC_USER_AGENT);
     }
 
     #[test]

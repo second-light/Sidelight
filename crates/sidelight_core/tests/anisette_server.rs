@@ -123,6 +123,15 @@ fn headers(
     })
 }
 
+/// Apple drops a sign-in that names CFNetwork and turns away one with a serial number, whatever the server says.
+#[test]
+fn a_sign_in_names_itself_the_short_way() {
+    let (url, _) = server(&[INFO, HEADERS]);
+    let made = headers(url, &provisioned("short")).unwrap();
+    assert_eq!(made.get("User-Agent").map(String::as_str), Some("akd/1.0"));
+    assert_eq!(made.get("X-Apple-I-SRL-NO"), None);
+}
+
 #[test]
 fn a_gateway_error_is_asked_again() {
     let (url, heard) = server(&[
