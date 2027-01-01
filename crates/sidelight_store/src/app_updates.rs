@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sidelight_core::{DeviceName, Error, Saved, read_or_set_aside, read_saved, replace_file};
 
 /// An app's version as its Info.plist gives it: `CFBundleShortVersionString` and `CFBundleVersion`.
@@ -69,6 +69,7 @@ pub struct RefusedRelease {
 pub struct FollowedApp {
     /// 16 hex letters; its folder is `app_updates/<id>/`.
     pub id: String,
+    #[serde(deserialize_with = "sidelight_core::read_udid")]
     pub udid: String,
     pub device_name: DeviceName,
     /// The device is an Apple TV: only tvOS apps go on it.
@@ -117,7 +118,22 @@ pub struct FollowedApp {
 /// `app_updates.json`.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct AppUpdates {
+    #[serde(deserialize_with = "read_each_once")]
     pub apps: Vec<FollowedApp>,
+}
+
+/// A device whose UDID was saved with and without its hyphen can have an app twice: kept is the one with the newer release, or listed last.
+fn read_each_once<'de, D: Deserializer<'de>>(saved: D) -> Result<Vec<FollowedApp>, D::Error> {
+    let mut apps: Vec<FollowedApp> = Vec::new();
+    for app in Vec::<FollowedApp>::deserialize(saved)? {
+        let same = |a: &&mut FollowedApp| a.udid == app.udid && a.original_id == app.original_id;
+        match apps.iter_mut().find(same) {
+            Some(kept) if app.last_date >= kept.last_date => *kept = app,
+            Some(_) => {}
+            None => apps.push(app),
+        }
+    }
+    Ok(apps)
 }
 
 /// Beside the list: the first damaged one.
@@ -328,6 +344,35 @@ mod tests {
         AppUpdates::change(&path, |list| list.apps.push(app("b", "y"))).unwrap();
         assert!(before.apps.is_empty());
         assert_eq!(AppUpdates::load(&path).apps.len(), 2);
+    }
+
+    #[test]
+    fn a_udid_saved_without_its_hyphen_is_read_with_it() {
+        let bare = r#"{"udid":"00008110000000000000000A"}"#;
+        let app: FollowedApp = serde_json::from_str(bare).unwrap();
+        assert_eq!(app.udid, "00008110-000000000000000A");
+    }
+
+    #[test]
+    fn an_app_followed_under_both_spellings_is_listed_once() {
+        let entry = |id, udid, app, date| {
+            format!(r#"{{"id":"{id}","udid":"{udid}","original_id":"{app}","last_date":"{date}"}}"#)
+        };
+        let (whole, bare) = ("00008110-000000000000000A", "00008110000000000000000A");
+        let apps = [
+            entry("1", whole, "x", "2026-12-20"),
+            entry("2", bare, "x", "2026-12-01"),
+            entry("3", bare, "y", "2026-12-01"),
+            entry("4", whole, "y", "2026-12-01"),
+        ];
+        let list = format!(r#"{{"apps":[{}]}}"#, apps.join(","));
+        let list: AppUpdates = serde_json::from_str(&list).unwrap();
+        let ids: Vec<_> = list.apps.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["1", "4"],
+            "the newer release, else the one listed last"
+        );
     }
 
     #[test]

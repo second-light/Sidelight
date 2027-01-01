@@ -1,5 +1,7 @@
 //! The signing tools: reading an app, changing and signing it, and putting it on a phone, an iPad or this Mac.
 
+#![deny(clippy::disallowed_methods)]
+
 pub mod addons;
 pub mod app_sources;
 pub mod apple_tv;
@@ -47,7 +49,7 @@ pub use bundle::{Bundle, BundleType};
 pub use bundle_id::valid_bundle_id;
 pub use device::{
     Device, InstalledCopy, StoreApps, device_service_left_alone, get_device_for_id,
-    install_app_mac, no_real_devices, service_devices, usbmuxd,
+    hyphenate_saved, install_app_mac, no_real_devices, service_devices, usbmuxd,
 };
 pub use device_watch::{
     DeviceEvent, choice_after_leaving, choose_again, follow_devices, left_out, on_cable,

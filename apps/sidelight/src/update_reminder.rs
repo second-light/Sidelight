@@ -46,7 +46,7 @@ struct Saved {
     newest: Newest,
     #[serde(default)]
     ask_after: u64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "sidelight_core::read_udid_keys")]
     devices: BTreeMap<String, Known>,
 }
 

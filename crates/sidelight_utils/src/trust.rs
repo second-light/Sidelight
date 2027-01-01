@@ -8,7 +8,9 @@ use idevice::lockdown::LockdownClient;
 use idevice::usbmuxd::{UsbmuxdAddr, UsbmuxdDevice};
 use idevice::{IdeviceError, IdeviceService};
 
-use crate::device::{INSTALLATION_LABEL, ThroughService, ask_service, service_devices};
+use crate::device::{
+    INSTALLATION_LABEL, ThroughService, ask_service, kept_pairing, service_devices,
+};
 use crate::{Device, Error, on_cable};
 
 mod pairing;
@@ -55,8 +57,7 @@ impl Device {
     pub async fn trust(&self) -> Result<Trust, Error> {
         let cable = self.cable()?;
         let addr = crate::usbmuxd();
-        let kept = async { addr.connect(0).await?.get_pair_record(&self.udid).await };
-        let record = match ask_service(kept).await {
+        let record = match kept_pairing(&addr, &self.udid).await {
             Err(IdeviceError::UnexpectedResponse(why)) if why.contains("PairRecordData") => {
                 return Ok(Trust::Missing);
             }

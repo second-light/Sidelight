@@ -42,7 +42,7 @@ pub struct ProfileArgs {
     #[arg(long, value_name = "TEAM")]
     pub team: String,
     /// The device, by UDID, reached by cable or Wi-Fi
-    #[arg(long, value_name = "UDID")]
+    #[arg(long, value_name = "UDID", value_parser = super::udid)]
     pub udid: String,
 }
 

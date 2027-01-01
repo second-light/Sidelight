@@ -17,11 +17,14 @@ use idevice::{
     remote_pairing::{RemotePairingClient, RpPairingFile},
     rsd::RsdHandshake,
     tcp::handle::{AdapterHandle, StreamHandle},
-    usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdDevice},
+    usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection, UsbmuxdDevice},
 };
 use plist::{Dictionary, Value};
-use sidelight_core::{CURRENT_MAC_CLIENT_INFO, DeviceName, MobileProvision, developer::Platform};
+use sidelight_core::{
+    CURRENT_MAC_CLIENT_INFO, DeviceName, MobileProvision, canonical_udid, developer::Platform,
+};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap},
     fmt,
     future::Future,
@@ -104,14 +107,76 @@ async fn within<T>(
 
 /// Every device the service lists.
 pub async fn service_devices(service: &UsbmuxdAddr) -> Result<Vec<UsbmuxdDevice>, IdeviceError> {
-    ask_service(async { service.connect(0).await?.get_devices().await }).await
+    ask_service(async { listed_on(&mut service.connect(0).await?).await }).await
+}
+
+/// `service_devices` on a connection of the caller's: the only way a list is read.
+#[allow(clippy::disallowed_methods)]
+pub(crate) async fn listed_on(
+    service: &mut UsbmuxdConnection,
+) -> Result<Vec<UsbmuxdDevice>, IdeviceError> {
+    let listed = service.get_devices().await?;
+    Ok(listed.into_iter().map(hyphenated).collect())
+}
+
+/// Windows' device service can list a UDID without its hyphen. Put back as it arrives, as libusbmuxd does, it reads
+/// as the device itself, Apple's lists and saved records give it.
+pub(crate) fn hyphenated(mut listed: UsbmuxdDevice) -> UsbmuxdDevice {
+    listed.udid = canonical_udid(&listed.udid).into_owned();
+    listed
+}
+
+/// The service's pairing with a device: one that lists a UDID without its hyphen may keep it under that spelling too.
+#[allow(clippy::disallowed_methods)]
+pub(crate) async fn kept_pairing(
+    service: &UsbmuxdAddr,
+    udid: &str,
+) -> Result<PairingFile, IdeviceError> {
+    let ask = async |id: &str| {
+        ask_service(async { service.connect(0).await?.get_pair_record(id).await }).await
+    };
+    let kept = ask(udid).await;
+    let bare = udid.replace('-', "");
+    if bare == udid || !matches!(kept, Err(IdeviceError::UnexpectedResponse(_))) {
+        return kept;
+    }
+    match ask(&bare).await {
+        Err(IdeviceError::UnexpectedResponse(_)) => kept,
+        answer => answer,
+    }
+}
+
+/// Puts the hyphen back in what an older Sidelight named by a UDID listed without it, in the data folder `data`: saved
+/// pairings (`plume_<udid>.plist`) and the records of what was last sent (`updates/<udid>`). One already there stays.
+pub fn hyphenate_saved(data: &Path) {
+    for (folder, start, end) in [
+        (data.to_owned(), "plume_", ".plist"),
+        (data.join("updates"), "", ""),
+    ] {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let udid = name
+                .to_str()
+                .and_then(|n| n.strip_prefix(start)?.strip_suffix(end));
+            let Some(Cow::Owned(whole)) = udid.map(canonical_udid) else {
+                continue;
+            };
+            let to = folder.join(format!("{start}{whole}{end}"));
+            if !to.exists()
+                && let Err(e) = std::fs::rename(entry.path(), to)
+            {
+                log::warn!("What was saved for a device under an older name is out of reach: {e}");
+            }
+        }
+    }
 }
 
 /// The way to a phone through the device service. idevice's own waits for the service for ever.
 #[derive(Debug)]
-pub(crate) struct ThroughService(UsbmuxdProvider);
+pub(crate) struct ThroughService(pub UsbmuxdProvider);
 
 impl ThroughService {
+    #[allow(clippy::disallowed_methods)]
     pub fn new(service: UsbmuxdAddr, device: &UsbmuxdDevice, label: &str) -> Self {
         Self(device.to_provider(service, label))
     }
@@ -132,7 +197,8 @@ impl IdeviceProvider for ThroughService {
     fn get_pairing_file(
         &self,
     ) -> Pin<Box<dyn Future<Output = Result<PairingFile, IdeviceError>> + Send>> {
-        Box::pin(ask_service(self.0.get_pairing_file()))
+        let (service, udid) = (self.0.addr.clone(), self.0.udid.clone());
+        Box::pin(async move { kept_pairing(&service, &udid).await })
     }
 }
 
@@ -150,7 +216,7 @@ impl Device {
     }
 
     pub(crate) async fn listed_by(service: UsbmuxdAddr, usbmuxd_device: UsbmuxdDevice) -> Self {
-        let way = usbmuxd_device.to_provider(service, CONNECTION_LABEL);
+        let way = ThroughService::new(service, &usbmuxd_device, CONNECTION_LABEL);
         let said = name_of(&way, Duration::from_secs(10), None).await;
         Self::described(said.unwrap_or_default(), usbmuxd_device, None)
     }
@@ -324,11 +390,7 @@ impl Device {
     pub(crate) async fn pair_record(&self) -> Result<PairingFile, Error> {
         match &self.wifi_pairing {
             Some(kept) => Ok(kept.pairing.as_ref().clone()),
-            None => {
-                let service = usbmuxd();
-                let kept = async { service.connect(0).await?.get_pair_record(&self.udid).await };
-                Ok(ask_service(kept).await?)
-            }
+            None => Ok(kept_pairing(&usbmuxd(), &self.udid).await?),
         }
     }
 
@@ -1110,6 +1172,34 @@ mod tests {
 
     /// The app's own Info.plist decides which device it goes on: an Apple TV app may be marked only by its family, and
     /// an iPhone app may list the Apple TV's family too.
+    #[test]
+    fn what_was_saved_without_the_hyphen_is_renamed_unless_one_is_there() {
+        let stage = crate::Stage::new("hyphen").unwrap();
+        let data = stage.path();
+        let write = |file: &str, text: &str| {
+            let file = data.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        write("plume_00008110000000000000000A.plist", "a");
+        write("plume_00008110000000000000000B.plist", "old");
+        write("plume_00008110-000000000000000B.plist", "b");
+        write("updates/00008110000000000000000A/app.txt", "sent");
+        write("updates/other/app.txt", "other");
+        super::hyphenate_saved(data);
+        for (file, text) in [
+            ("plume_00008110-000000000000000A.plist", "a"),
+            ("plume_00008110-000000000000000B.plist", "b"),
+            ("plume_00008110000000000000000B.plist", "old"),
+            ("updates/00008110-000000000000000A/app.txt", "sent"),
+            ("updates/other/app.txt", "other"),
+        ] {
+            let found = std::fs::read_to_string(data.join(file));
+            assert_eq!(found.ok().as_deref(), Some(text), "{file}");
+        }
+        assert!(!data.join("plume_00008110000000000000000A.plist").exists());
+    }
+
     #[test]
     fn an_app_goes_on_its_own_kind_of_device_only() {
         let app = |platform: Option<&str>, families: &[u64]| {

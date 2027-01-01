@@ -76,7 +76,7 @@ where
 {
     let setup = async {
         let mut muxer = addr.connect(0).await?;
-        let devices = muxer.get_devices().await?;
+        let devices = crate::device::listed_on(&mut muxer).await?;
         Ok::<_, IdeviceError>((muxer, devices))
     };
     let (mut muxer, devices) = match timeout(setup_limit, setup).await {
@@ -109,7 +109,7 @@ where
             Ok(UsbmuxdListenEvent::Connected(dev))
                 if !left_out(&dev) && listed.insert(dev.device_id) =>
             {
-                attached(dev)
+                attached(crate::device::hyphenated(dev))
             }
             Ok(UsbmuxdListenEvent::Disconnected(id)) if listed.remove(&id) => {
                 log::debug!("Device service: phone {id} detached");
@@ -205,6 +205,7 @@ fn attached(dev: UsbmuxdDevice) -> DeviceEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use idevice::provider::IdeviceProvider;
     use std::collections::BTreeMap;
     use std::net::SocketAddr;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -241,6 +242,8 @@ mod tests {
         RefusingListen,
         /// Lists its devices, but none can be reached: asleep.
         Asleep,
+        /// Its phones arrive only after the list, as ones plugged in later do.
+        PluggedInLater,
     }
 
     async fn start_service(at: SocketAddr, phones: &[(u32, &str)], how: How) -> FakeService {
@@ -302,6 +305,7 @@ mod tests {
                 Some("ListDevices") => {
                     let list: Vec<plist::Value> = phones
                         .iter()
+                        .filter(|_| how != How::PluggedInLater)
                         .map(|(id, udid)| attached(*id, udid).into())
                         .collect();
                     let mut answer = plist::Dictionary::new();
@@ -322,6 +326,16 @@ mod tests {
                         send(&mut socket, attached(*id, udid)).await;
                     }
                 }
+                Some("ReadPairRecord") => {
+                    let id = request.get("PairRecordID").and_then(|v| v.as_string());
+                    let kept = phones.iter().any(|p| Some(p.1.as_str()) == id);
+                    let answer = match kept {
+                        true => ("PairRecordData", plist::Value::Data(pair_record())),
+                        false => ("Number", 2.into()),
+                    };
+                    let answer = [answer].map(|(key, value)| (key.to_owned(), value));
+                    send(&mut socket, answer.into_iter().collect()).await;
+                }
                 Some("Connect") => {
                     let id = request
                         .get("DeviceID")
@@ -340,6 +354,23 @@ mod tests {
                 other => panic!("unexpected request {other:?}"),
             }
         }
+    }
+
+    /// A pairing record with made-up certificates.
+    fn pair_record() -> Vec<u8> {
+        let pem = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        let certificates = ["DeviceCertificate", "HostCertificate", "RootCertificate"];
+        let keys = ["HostPrivateKey", "RootPrivateKey"];
+        let texts = ["SystemBUID", "HostID", "WiFiMACAddress"];
+        let data = |text: &str| plist::Value::Data(text.as_bytes().to_vec());
+        let record: plist::Dictionary = (certificates.map(|key| (key, data(pem))).into_iter())
+            .chain(keys.map(|key| (key, data("key"))))
+            .chain(texts.map(|key| (key, "text".into())))
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect();
+        let mut bytes = Vec::new();
+        plist::to_writer_xml(&mut bytes, &plist::Value::Dictionary(record)).unwrap();
+        bytes
     }
 
     /// The device's own answer about itself, as one on Wi-Fi gives it outside a session: its model, no class.
@@ -531,6 +562,66 @@ mod tests {
         });
     }
 
+    /// A service that lists a UDID without its hyphen may keep the pairing under either spelling.
+    #[test]
+    fn a_pairing_kept_under_either_spelling_is_read() {
+        run(async {
+            let phone = UsbmuxdDevice {
+                connection_type: Connection::Usb,
+                udid: "00008110-001A2B3C4D5E6F70".into(),
+                device_id: 1,
+            };
+            for (kept, found) in [
+                ("00008110-001A2B3C4D5E6F70", true),
+                ("00008110001A2B3C4D5E6F70", true),
+                ("00008110-000000000000000A", false),
+            ] {
+                let at = free_address().await;
+                let _service = start_service(at, &[(1, kept)], How::Answering).await;
+                let service = UsbmuxdAddr::TcpSocket(at);
+                let way = crate::device::ThroughService::new(service, &phone, "test");
+                match way.get_pairing_file().await {
+                    Ok(pairing) => assert!(found && pairing.host_id == "text", "{kept}"),
+                    Err(e) => assert!(!found && e.to_string().contains("PairRecordData"), "{e}"),
+                }
+            }
+        });
+    }
+
+    /// Only a service that says no to both spellings has no pairing: one that stops answering isn't taken to say so.
+    #[test]
+    fn a_pairing_asked_for_and_not_answered_is_not_missing() {
+        run(async {
+            let at = free_address().await;
+            let listener = TcpListener::bind(at).await.unwrap();
+            let once = tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                drop(listener);
+                serve(socket, Vec::new(), How::Answering).await;
+            });
+            let service = UsbmuxdAddr::TcpSocket(at);
+            let udid = "00008110-001A2B3C4D5E6F70";
+            let answer = crate::device::kept_pairing(&service, udid).await;
+            let missing = matches!(answer, Err(idevice::IdeviceError::UnexpectedResponse(_)));
+            assert!(answer.is_err() && !missing);
+            once.abort();
+        });
+    }
+
+    #[test]
+    fn a_udid_listed_without_its_hyphen_is_given_one() {
+        run(async {
+            for how in [How::Answering, How::PluggedInLater] {
+                let at = free_address().await;
+                let bare = "00008110000000000000000A"; // as Windows' service can list it
+                let _service = start_service(at, &[(1, bare)], how).await;
+                let (mut events, _task) = follow(at);
+                let whole = [(1, "00008110-000000000000000A")];
+                wait_for(&mut events, &mut BTreeMap::new(), &whole).await;
+            }
+        });
+    }
+
     #[test]
     fn a_tv_on_its_pairing_page_is_not_listed() {
         run(async {
@@ -624,7 +715,7 @@ mod tests {
             let named = tokio::time::timeout(
                 WAIT,
                 crate::device::name_of(
-                    &dev.to_provider(UsbmuxdAddr::TcpSocket(at), "test"),
+                    &crate::device::ThroughService::new(UsbmuxdAddr::TcpSocket(at), &dev, "test"),
                     Duration::from_millis(300),
                     None,
                 ),

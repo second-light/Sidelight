@@ -23,7 +23,7 @@ pub struct AccountStore {
     /// Every signed-in account, by email.
     accounts: HashMap<String, GsaAccount>,
     /// The phones (and this Mac) with apps to refresh, by UDID.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_refreshes")]
     refreshes: HashMap<String, RefreshDevice>,
     /// The language chosen in Settings; none follows the computer's.
     #[serde(default)]
@@ -63,7 +63,11 @@ pub struct AccountStore {
     move_put_off: BTreeSet<String>,
     /// What each device signs with, by UDID ("no-device" for a file saved with none): "apple-id" or
     /// "certificate:<fingerprint>" (written only when there are some).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "sidelight_core::read_udid_keys",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
     sign_with: BTreeMap<String, String>,
     /// Where the main window was left (Windows, Linux).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,6 +112,12 @@ fn active_beside(file: &Path) -> Option<Route> {
 /// An account that says no route of its own, while the active one can't be read: never guessed.
 fn route_unread() -> Error {
     std::io::Error::other("the file sign-in-routes.json can't be read just now").into()
+}
+
+fn read_refreshes<'de, D: serde::Deserializer<'de>>(
+    saved: D,
+) -> Result<HashMap<String, RefreshDevice>, D::Error> {
+    sidelight_core::read_udid_map(saved, RefreshDevice::join)
 }
 
 fn switched_on() -> bool {
@@ -918,6 +928,69 @@ mod tests {
     fn old_file_has_no_sign_with() {
         let store: AccountStore = serde_json::from_str(OLD_FILE).unwrap();
         assert_eq!(store.sign_with("U1"), None);
+    }
+
+    /// As an older Sidelight saved one from Windows' device service.
+    #[test]
+    fn a_phone_saved_without_its_udid_s_hyphen_is_found_with_it() {
+        let old = r#"{"accounts":{},"refreshes":{"00008110000000000000000A":{"udid":"00008110000000000000000A",
+            "name":"My iPad","account":"name@example.com","apps":[],"is_mac":false}}}"#;
+        let store: AccountStore = serde_json::from_str(old).unwrap();
+        let phone = store.get_refresh_device("00008110-000000000000000A");
+        assert_eq!(phone.unwrap().udid, "00008110-000000000000000A");
+    }
+
+    #[test]
+    fn a_choice_saved_without_the_udid_s_hyphen_is_found_with_it() {
+        let old = r#"{"accounts":{},"sign_with":{"00008110000000000000000A":"certificate:ab","no-device":"apple-id"}}"#;
+        let store: AccountStore = serde_json::from_str(old).unwrap();
+        let phone = store.sign_with("00008110-000000000000000A");
+        assert_eq!(phone, Some("certificate:ab"));
+        assert_eq!(store.sign_with("no-device"), Some("apple-id"));
+    }
+
+    /// Listed bare by cable and whole over Wi-Fi, one phone was saved twice.
+    #[test]
+    fn a_phone_saved_under_both_spellings_keeps_every_app_and_its_link() {
+        let app = |id: &str, day: u8| {
+            format!(
+                r#"{{"path":"/kept/{id}-{day}","name":null,"bundle_id":"{id}","scheduled_refresh":"2027-01-0{day}T00:00:00Z"}}"#
+            )
+        };
+        let phone = |udid: &str, apps: [String; 2], remote: &str| {
+            let apps = apps.join(",");
+            format!(
+                r#""{udid}":{{"udid":"{udid}","name":"","account":"a","apps":[{apps}],"is_mac":false{remote}}}"#
+            )
+        };
+        let whole = [app("both", 2), app("wifi", 1)];
+        let bare = [app("both", 5), app("cable", 1)];
+        let system = r#","remote":{"system":"27.2.1"}"#;
+        let link = r#","remote":{"address":"100.64.0.1","port":49152,"name":"my-phone","typed_name":"typed"}"#;
+        let (whole, bare) = (
+            phone("00008110-000000000000000A", whole, system),
+            phone("00008110000000000000000A", bare, link),
+        );
+        for both in [format!("{whole},{bare}"), format!("{bare},{whole}")] {
+            let old = format!(r#"{{"accounts":{{}},"refreshes":{{{both}}}}}"#);
+            let store: AccountStore = serde_json::from_str(&old).unwrap();
+            assert_eq!(store.refreshes().len(), 1);
+            let phone = store.get_refresh_device("00008110-000000000000000A");
+            let phone = phone.unwrap();
+            let mut apps: Vec<_> = phone.apps.iter().map(|a| a.path.to_str()).collect();
+            apps.sort();
+            let newest = ["/kept/both-5", "/kept/cable-1", "/kept/wifi-1"];
+            assert_eq!(apps, newest.map(Some));
+            let link = RemoteLink {
+                address: Some([100, 64, 0, 1].into()),
+                name: Some("my-phone".into()),
+                port: Some(49152),
+                last_reached: None,
+                typed_name: Some("typed".into()),
+                system: Some("27.2.1".into()),
+            };
+            assert_eq!(phone.remote, link);
+        }
     }
 
     #[test]

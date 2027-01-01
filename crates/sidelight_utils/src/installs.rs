@@ -3,7 +3,8 @@
 
 use std::{collections::BTreeMap, path::Path};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use sidelight_core::read_udid_map;
 
 use crate::signer::team_identifier;
 use crate::{Bundle, Device, Error, InstalledCopy, PlistInfoTrait, SignerOptions, addons};
@@ -22,7 +23,18 @@ pub struct Kept {
 }
 
 /// By the device's UDID, the last one put on it at the end.
-type Devices = BTreeMap<String, Vec<Kept>>;
+#[derive(Default, Serialize, Deserialize)]
+#[serde(transparent)]
+struct Devices(#[serde(deserialize_with = "read_devices")] BTreeMap<String, Vec<Kept>>);
+
+fn read_devices<'de, D: Deserializer<'de>>(
+    saved: D,
+) -> Result<BTreeMap<String, Vec<Kept>>, D::Error> {
+    read_udid_map(saved, |apps: &mut Vec<Kept>, mut others: Vec<Kept>| {
+        others.retain(|other| apps.iter().all(|kept| kept.copy.id != other.copy.id));
+        apps.splice(..0, others);
+    })
+}
 
 fn load(data: &Path) -> Devices {
     addons::kept(data, FILE)
@@ -30,14 +42,14 @@ fn load(data: &Path) -> Devices {
 
 /// What was put on the device `udid`, the last one at the end. Some may have been deleted there since.
 pub fn on_device(data: &Path, udid: &str) -> Vec<Kept> {
-    load(data).remove(udid).unwrap_or_default()
+    load(data).0.remove(udid).unwrap_or_default()
 }
 
 /// Keeps that the signed app at `app`, which came with the ID `original_id`, was put on the device `udid`.
 pub fn remember(data: &Path, udid: &str, original_id: &str, app: &Path) -> Result<(), Error> {
     let copy = InstalledCopy::of_folder(app).ok_or(Error::BundleInfoPlistMissing)?;
     addons::change_kept(data, FILE, |all: &mut Devices| {
-        let apps = all.entry(udid.to_owned()).or_default();
+        let apps = all.0.entry(udid.to_owned()).or_default();
         apps.retain(|kept| kept.copy.id != copy.id);
         let original_id = original_id.to_owned();
         apps.push(Kept { original_id, copy });
@@ -172,6 +184,37 @@ mod tests {
             mode(0o600);
             assert_eq!(fs::read(&list).unwrap(), before);
         }
+    }
+
+    /// Windows' device service can list a UDID without its hyphen, and an older Sidelight saved it that way.
+    #[test]
+    fn apps_kept_under_a_udid_without_its_hyphen_are_found() {
+        let dir = crate::Stage::new("installs").unwrap();
+        let old = r#"{"00008110000000000000000A":[]}"#;
+        fs::write(dir.path().join(FILE), old).unwrap();
+        let udids: Vec<_> = load(dir.path()).0.into_keys().collect();
+        assert_eq!(udids, ["00008110-000000000000000A"]);
+    }
+
+    #[test]
+    fn apps_kept_under_both_spellings_are_joined() {
+        let dir = crate::Stage::new("installs").unwrap();
+        let kept = |original: &str, id: &str| {
+            let original_id = original.to_owned();
+            let copy = copy(id, "P", "N");
+            serde_json::to_string(&Kept { original_id, copy }).unwrap()
+        };
+        let (whole, bare) = (
+            [kept("new", "a"), kept("b", "b")].join(","),
+            [kept("old", "a"), kept("c", "c")].join(","),
+        );
+        let old = format!(
+            r#"{{"00008110000000000000000A":[{bare}],"00008110-000000000000000A":[{whole}]}}"#
+        );
+        fs::write(dir.path().join(FILE), old).unwrap();
+        let apps = on_device(dir.path(), "00008110-000000000000000A");
+        let apps: Vec<_> = apps.iter().map(|k| k.original_id.as_str()).collect();
+        assert_eq!(apps, ["c", "new", "b"]);
     }
 
     fn app(id: &str, program: &str, name: &str) -> Dictionary {
