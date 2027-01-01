@@ -6,6 +6,7 @@ pub mod developer;
 mod device_name;
 pub mod results;
 pub mod routes;
+mod udid;
 mod utils;
 pub use device_name::DeviceName;
 pub use utils::revocation;

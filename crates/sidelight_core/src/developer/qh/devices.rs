@@ -4,8 +4,8 @@ use plist::Date;
 use serde::Deserialize;
 
 use super::{Platform, QHResponseMeta};
-use crate::Error;
 use crate::developer::DeveloperSession;
+use crate::{Error, udid as device_udid};
 
 impl DeveloperSession {
     pub async fn qh_list_devices(&self, team_id: &str) -> Result<DevicesResponse, Error> {
@@ -23,7 +23,7 @@ impl DeveloperSession {
         let mut fields = vec![
             ("teamId", team_id.into()),
             ("name", name.into()),
-            ("deviceNumber", udid.into()),
+            ("deviceNumber", device_udid::canonical(udid).as_ref().into()),
         ];
         fields.extend(platform.fields());
         self.qh("ios/addDevice", &fields).await
@@ -35,7 +35,7 @@ impl DeveloperSession {
             .await?
             .devices
             .into_iter()
-            .find(|device| device.device_number == udid))
+            .find(|device| device_udid::same(&device.device_number, udid)))
     }
 
     /// The device as registered, registering it first if it isn't.
