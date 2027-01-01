@@ -145,9 +145,9 @@ mod tests {
             std::env::var("SIDELIGHT_PROBE").unwrap(),
             std::env::var("SIDELIGHT_PROBE_APP").unwrap(),
         );
-        let usbmuxd = crate::device::usbmuxd().connect(0).await;
+        let listed = crate::service_devices(&crate::device::usbmuxd()).await;
         let mut device = None;
-        for found in usbmuxd.unwrap().get_devices().await.unwrap() {
+        for found in listed.unwrap() {
             let found = Device::new(found).await;
             if found.shown_name() == only || found.udid == only {
                 device = Some(found);

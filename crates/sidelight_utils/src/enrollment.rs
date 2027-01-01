@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use idevice::core_device_proxy::CoreDeviceProxy;
 use idevice::lockdown::LockdownClient;
-use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
+use idevice::provider::IdeviceProvider;
 use idevice::remote_pairing::errors::RemotePairingError;
 use idevice::remote_pairing::{RemotePairingClient, RpPairingFile};
 use idevice::rsd::RsdHandshake;
@@ -17,7 +17,7 @@ use idevice::{IdeviceError, IdeviceService, ReadWrite, RemoteXpcClient};
 use plist::Value;
 use tokio::time::timeout;
 
-use crate::device::CONNECTION_LABEL;
+use crate::device::{CONNECTION_LABEL, ThroughService};
 use crate::remote::PairingXpc;
 use sidelight_core::developer::Platform;
 
@@ -74,7 +74,7 @@ impl From<IdeviceError> for Error {
 pub struct UsbIosDevice {
     class: &'static str,
     udid: String,
-    provider: UsbmuxdProvider,
+    provider: ThroughService,
     /// The tunnel both connections go through, and the pairing service's port in it.
     route: Option<(AdapterHandle, u16)>,
     opens_left: u8,
@@ -87,7 +87,7 @@ pub async fn usb_ios_device() -> Result<UsbIosDevice, Error> {
 }
 
 async fn usb_ios_device_at(service: UsbmuxdAddr) -> Result<UsbIosDevice, Error> {
-    let list = async { service.connect(0).await?.get_devices().await };
+    let list = async { crate::device::listed_on(&mut service.connect(0).await?).await };
     let devices = timeout(ASK, list)
         .await
         .map_err(|_| Error("This computer's device service didn't answer"))??;
@@ -96,7 +96,7 @@ async fn usb_ios_device_at(service: UsbmuxdAddr) -> Result<UsbIosDevice, Error> 
         if device.connection_type != Connection::Usb || crate::left_out(&device) {
             continue;
         }
-        let provider = device.to_provider(service.clone(), CONNECTION_LABEL);
+        let provider = ThroughService::new(service.clone(), &device, CONNECTION_LABEL);
         let class = timeout(ASK, async {
             let mut lockdown = LockdownClient::connect(&provider).await?;
             text(&mut lockdown, "DeviceClass").await
@@ -131,7 +131,7 @@ async fn usb_ios_device_at(service: UsbmuxdAddr) -> Result<UsbIosDevice, Error> 
 }
 
 /// Recheck the device and its software in a session only a trusted computer can start.
-async fn trusted_udid(provider: &UsbmuxdProvider, expected_class: &str) -> Result<String, Error> {
+async fn trusted_udid(provider: &ThroughService, expected_class: &str) -> Result<String, Error> {
     let record = provider.get_pairing_file().await.map_err(|_| {
         Error("The device doesn't trust this computer yet. Connect by USB and tap Trust first.")
     })?;
@@ -142,7 +142,7 @@ async fn trusted_udid(provider: &UsbmuxdProvider, expected_class: &str) -> Resul
         .map_err(|_| Error("The device did not accept this computer's USB trust session"))?;
     let udid = text(&mut lockdown, "UniqueDeviceID").await?;
     let class = text(&mut lockdown, "DeviceClass").await?;
-    if class != expected_class || !same_udid(&udid, &provider.udid) {
+    if class != expected_class || !same_udid(&udid, &provider.0.udid) {
         return Err(Error("The device identity changed during USB selection"));
     }
     if !supported_version(&text(&mut lockdown, "ProductVersion").await?) {
@@ -218,7 +218,7 @@ impl UsbIosDevice {
 }
 
 /// The tunnel to the device `udid` and its pairing service's port there.
-async fn route(provider: &UsbmuxdProvider, udid: &str) -> Result<(AdapterHandle, u16), Error> {
+async fn route(provider: &ThroughService, udid: &str) -> Result<(AdapterHandle, u16), Error> {
     let proxy = CoreDeviceProxy::connect(provider)
         .await
         .map_err(|_| Error("Could not open the USB device tunnel"))?;
@@ -661,8 +661,7 @@ mod tests {
                         }
                         "ReadPairRecord" => {
                             let id = field(&request, "PairRecordID");
-                            let device = self.devices.iter().find(|d| d.udid == id).unwrap();
-                            match device.trusts {
+                            match self.devices.iter().any(|d| d.udid == id && d.trusts) {
                                 true => {
                                     dict([("PairRecordData", Value::Data(self.record.clone()))])
                                 }

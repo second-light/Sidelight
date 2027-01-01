@@ -1,15 +1,33 @@
 //! A device's UDID in the form Apple expects and a way to match two spellings of the same device.
 
+use serde::{Deserialize, Deserializer};
 use std::borrow::Cow;
 
 /// Adds the hyphen after the first eight characters when `udid` is a bare 24-character hex identifier (as Windows
 /// reports modern iPhones and iPads), leaving its case and every other kind of identifier as they were.
-pub(crate) fn canonical(udid: &str) -> Cow<'_, str> {
+pub fn canonical(udid: &str) -> Cow<'_, str> {
     if udid.len() == 24 && udid.bytes().all(|b| b.is_ascii_hexdigit()) {
         Cow::Owned(format!("{}-{}", &udid[..8], &udid[8..]))
     } else {
         Cow::Borrowed(udid)
     }
+}
+
+/// A saved UDID, read with its hyphen: an older Sidelight could save one without.
+pub fn read_udid<'de, D: Deserializer<'de>>(saved: D) -> Result<String, D::Error> {
+    String::deserialize(saved).map(|udid| canonical(&udid).into_owned())
+}
+
+/// `read_udid` for a saved map by UDID.
+pub fn read_udid_keys<'de, D, M, V>(saved: D) -> Result<M, D::Error>
+where
+    D: Deserializer<'de>,
+    M: Deserialize<'de> + IntoIterator<Item = (String, V)> + FromIterator<(String, V)>,
+{
+    let kept = M::deserialize(saved)?.into_iter();
+    Ok(kept
+        .map(|(udid, value)| (canonical(&udid).into_owned(), value))
+        .collect())
 }
 
 /// Whether `a` and `b` name the same device, treating a bare 24-character hex UDID and its `8-16` hyphenated form as

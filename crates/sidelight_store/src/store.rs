@@ -23,7 +23,7 @@ pub struct AccountStore {
     /// Every signed-in account, by email.
     accounts: HashMap<String, GsaAccount>,
     /// The phones (and this Mac) with apps to refresh, by UDID.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "sidelight_core::read_udid_keys")]
     refreshes: HashMap<String, RefreshDevice>,
     /// The language chosen in Settings; none follows the computer's.
     #[serde(default)]
@@ -918,6 +918,16 @@ mod tests {
     fn old_file_has_no_sign_with() {
         let store: AccountStore = serde_json::from_str(OLD_FILE).unwrap();
         assert_eq!(store.sign_with("U1"), None);
+    }
+
+    /// As an older Sidelight saved one from Windows' device service.
+    #[test]
+    fn a_phone_saved_without_its_udid_s_hyphen_is_found_with_it() {
+        let old = r#"{"accounts":{},"refreshes":{"00008110000000000000000A":{"udid":"00008110000000000000000A",
+            "name":"My iPad","account":"name@example.com","apps":[],"is_mac":false}}}"#;
+        let store: AccountStore = serde_json::from_str(old).unwrap();
+        let phone = store.get_refresh_device("00008110-000000000000000A");
+        assert_eq!(phone.unwrap().udid, "00008110-000000000000000A");
     }
 
     #[test]

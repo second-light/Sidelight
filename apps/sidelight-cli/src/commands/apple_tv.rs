@@ -42,7 +42,7 @@ enum AppleTvCommand {
     List,
     /// Forget a paired Apple TV
     Forget {
-        #[arg(short = 'u', long = "udid", value_name = "UDID")]
+        #[arg(short = 'u', long = "udid", value_name = "UDID", value_parser = super::udid)]
         udid: String,
     },
 }

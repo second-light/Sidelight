@@ -70,7 +70,7 @@ pub struct SignArgs {
     #[arg(long, requires = "register_and_install")]
     update: bool,
     /// Device UDID to register and install to (will prompt if not provided)
-    #[arg(long, value_name = "UDID")]
+    #[arg(long, value_name = "UDID", value_parser = super::udid)]
     udid: Option<String>,
     /// At Apple's limit on certificates, with every one made by another tool, revoke this one (its serial number)
     #[arg(long, value_name = "SERIAL", requires = "apple_id")]

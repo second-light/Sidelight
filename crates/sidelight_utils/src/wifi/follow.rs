@@ -19,7 +19,7 @@ use super::awake::WAKE_WAIT;
 use super::reach::wifi_number;
 use super::{LONGEST, rested};
 use crate::Device;
-use crate::device::usbmuxd;
+use crate::device::{kept_pairing, usbmuxd};
 
 /// How often the network is asked while a paired phone isn't listed: one small question, answered in about 0.1 s.
 const LOOK: Duration = Duration::from_secs(1);
@@ -576,8 +576,8 @@ async fn read_pairing(udid: &str, file: &Path) -> Option<PairingFile> {
     if let Ok(pairing) = PairingFile::read_from_file(file) {
         return Some(pairing);
     }
-    let from_service = async { usbmuxd().connect(0).await?.get_pair_record(udid).await };
-    tokio::time::timeout(Duration::from_secs(5), from_service)
+    let service = usbmuxd();
+    tokio::time::timeout(Duration::from_secs(5), kept_pairing(&service, udid))
         .await
         .ok()?
         .ok()

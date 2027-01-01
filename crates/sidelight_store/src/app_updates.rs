@@ -69,6 +69,7 @@ pub struct RefusedRelease {
 pub struct FollowedApp {
     /// 16 hex letters; its folder is `app_updates/<id>/`.
     pub id: String,
+    #[serde(deserialize_with = "sidelight_core::read_udid")]
     pub udid: String,
     pub device_name: DeviceName,
     /// The device is an Apple TV: only tvOS apps go on it.
@@ -328,6 +329,13 @@ mod tests {
         AppUpdates::change(&path, |list| list.apps.push(app("b", "y"))).unwrap();
         assert!(before.apps.is_empty());
         assert_eq!(AppUpdates::load(&path).apps.len(), 2);
+    }
+
+    #[test]
+    fn a_udid_saved_without_its_hyphen_is_read_with_it() {
+        let bare = r#"{"udid":"00008110000000000000000A"}"#;
+        let app: FollowedApp = serde_json::from_str(bare).unwrap();
+        assert_eq!(app.udid, "00008110-000000000000000A");
     }
 
     #[test]

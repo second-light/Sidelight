@@ -15,7 +15,7 @@ use sidelight_utils::{Bundle, Device, Package, get_device_for_id, on_cable};
 #[command(arg_required_else_help = true)]
 pub struct DeviceArgs {
     /// Device UDID to target (optional, will prompt if not provided)
-    #[arg(short = 'u', long = "udid", value_name = "UDID")]
+    #[arg(short = 'u', long = "udid", value_name = "UDID", value_parser = super::udid)]
     udid: Option<String>,
     /// Install app at specified path to device (.ipa, .app)
     #[arg(short = 'i', long = "install", value_name = "PATH")]

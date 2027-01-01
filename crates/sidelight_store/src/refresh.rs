@@ -10,6 +10,7 @@ use sidelight_core::{DeviceName, MobileProvision};
 /// Fields are written in this order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RefreshDevice {
+    #[serde(deserialize_with = "sidelight_core::read_udid")]
     pub udid: String,
     pub name: DeviceName,
     pub account: String, // the first account's

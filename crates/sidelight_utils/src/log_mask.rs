@@ -29,7 +29,7 @@ static WINDOWS_HOME: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// An iPhone's, iPad's or Apple TV's own number.
 static UDID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(?:[0-9a-f]{8}-[0-9a-f]{16}|[0-9a-f]{40})\b").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:[0-9a-f]{8}-?[0-9a-f]{16}|[0-9a-f]{40})\b").unwrap());
 /// What follows a web address's "?": a private source's may hold a key.
 static QUERY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(https?://[^\s?"']+\?)[^\s"']+"#).unwrap());
@@ -256,6 +256,11 @@ mod tests {
         );
         let checksum = "ab".repeat(32);
         assert_eq!(mask(&checksum), checksum);
+        // As Windows' device service can write one.
+        assert_eq!(
+            mask(r#""SerialNumber": "00008150001A2B3C4D5E6F70""#),
+            r#""SerialNumber": "<device number>""#
+        );
     }
 
     /// A private source's address may carry a key.

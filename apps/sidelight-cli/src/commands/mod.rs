@@ -33,6 +33,11 @@ impl Cli {
     }
 }
 
+/// A UDID as typed, read as the device list gives it.
+pub(crate) fn udid(typed: &str) -> Result<String, std::convert::Infallible> {
+    Ok(sidelight_core::canonical_udid(typed).into_owned())
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Sign an iOS app bundle with certificate and provisioning profile

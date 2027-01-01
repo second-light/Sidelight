@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rust_i18n::t;
+use sidelight_core::canonical_udid;
 use sidelight_store::{AccountStore, RefreshDevice, RemoteLink};
 use sidelight_utils::remote::{TunnelLink, find_door, open_tunnel};
 use sidelight_utils::{Device, SignerApp};
@@ -127,7 +128,8 @@ pub fn make_private(path: &Path) {
     let _ = path;
 }
 
-/// Every pairing file in `dir` (`plume_<udid>.plist`) made owner-only.
+/// Every pairing file in `dir` (`plume_<udid>.plist`) made owner-only, one saved under a UDID without its hyphen
+/// renamed first.
 pub fn make_all_private(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -135,8 +137,16 @@ pub fn make_all_private(dir: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with("plume_") && name.ends_with(".plist") {
-            make_private(&entry.path());
+        if let Some(udid) = name
+            .strip_prefix("plume_")
+            .and_then(|n| n.strip_suffix(".plist"))
+        {
+            let mut path = entry.path();
+            let hyphenated = dir.join(format!("plume_{}.plist", canonical_udid(udid)));
+            if !hyphenated.exists() && std::fs::rename(&path, &hyphenated).is_ok() {
+                path = hyphenated;
+            }
+            make_private(&path);
         }
     }
 }
@@ -928,7 +938,11 @@ mod tests {
             std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o644))
                 .unwrap();
         }
+        let bare = "plume_00008110000000000000000A.plist";
+        std::fs::write(dir.join(bare), b"x").unwrap();
         make_all_private(&dir);
+        assert!(dir.join("plume_00008110-000000000000000A.plist").exists());
+        assert!(!dir.join(bare).exists());
         let (pairing, other) = (mode("plume_U1.plist"), mode("accounts.json"));
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(pairing, 0o600);

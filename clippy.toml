@@ -1,0 +1,6 @@
+# The device library's own ways, each with the one of Sidelight's that minds a UDID's hyphen.
+disallowed-methods = [
+    { path = "idevice::usbmuxd::UsbmuxdConnection::get_devices", reason = "use sidelight_utils::service_devices" },
+    { path = "idevice::usbmuxd::UsbmuxdConnection::get_pair_record", reason = "use sidelight_utils's device::kept_pairing" },
+    { path = "idevice::usbmuxd::UsbmuxdDevice::to_provider", reason = "use sidelight_utils's device::ThroughService" },
+]
