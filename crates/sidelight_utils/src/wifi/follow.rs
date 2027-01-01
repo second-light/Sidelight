@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use idevice::pairing_file::PairingFile;
+use sidelight_core::canonical_udid;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
@@ -529,21 +530,33 @@ struct Paired(HashMap<String, (SystemTime, Arc<PairingFile>)>);
 impl Paired {
     /// Each phone with a pairing in `folder` that holds its Wi-Fi address, with that pairing.
     async fn phones(&mut self, folder: &Path) -> Vec<(String, Arc<PairingFile>)> {
-        let mut now = HashMap::new();
+        // The newest file for each: the service may have kept one under either spelling of its UDID.
+        let mut files = HashMap::new();
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let name = entry.file_name();
             let Some(udid) = name.to_str().and_then(|n| n.strip_suffix(".plist")) else {
                 continue;
             };
+            let udid = canonical_udid(udid);
             let Ok(changed) = entry.metadata().and_then(|m| m.modified()) else {
                 continue;
             };
-            if !is_udid(udid) {
+            if !is_udid(&udid) {
                 continue;
             }
-            let (when, pairing) = match self.0.remove(udid) {
+            let file = (changed, entry.path());
+            let newest = files
+                .entry(udid.into_owned())
+                .or_insert_with(|| file.clone());
+            if file > *newest {
+                *newest = file;
+            }
+        }
+        let mut now = HashMap::new();
+        for (udid, (changed, file)) in files {
+            let (when, pairing) = match self.0.remove(&udid) {
                 Some((when, pairing)) if when == changed => (when, pairing),
-                kept => match read_pairing(udid, &entry.path()).await {
+                kept => match read_pairing(&udid, &file).await {
                     Some(pairing) => (changed, Arc::new(pairing)),
                     // Being written, say: the one read before stands, and the file is read again next time.
                     None => match kept {
@@ -552,7 +565,7 @@ impl Paired {
                     },
                 },
             };
-            now.insert(udid.to_owned(), (when, pairing));
+            now.insert(udid, (when, pairing));
         }
         self.0 = now;
         let phones = self
@@ -777,6 +790,40 @@ mod tests {
         assert!(Arc::ptr_eq(&paired.phones(&dir).await[0].1, &phones[0].1));
         std::fs::remove_file(dir.join(format!("{UDID}.plist"))).unwrap();
         assert!(paired.phones(&dir).await.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Apple's service may keep a pairing under the UDID as it lists it, without its hyphen.
+    #[tokio::test]
+    async fn a_pairing_named_without_the_hyphen_is_the_phone_s_and_the_newest_counts() {
+        let dir = folder("bare");
+        let keys = keys();
+        let write = |name: &str, mac: &str, secs: u64| {
+            let pairing = paired_as(&keys, mac).as_ref().clone().serialize().unwrap();
+            let file = dir.join(format!("{name}.plist"));
+            std::fs::write(&file, pairing).unwrap();
+            let file = std::fs::File::options().write(true).open(file).unwrap();
+            let when = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+            file.set_modified(when).unwrap();
+        };
+        let bare = UDID.replace('-', "");
+        let mut paired = Paired::default();
+        write(&bare, "02:00:00:00:00:02", 1_000_000_002);
+        for (whole_written, mac) in [
+            (None, "02:00:00:00:00:02"),
+            (Some(1_000_000_001), "02:00:00:00:00:02"),
+            (Some(1_000_000_003), "02:00:00:00:00:03"),
+        ] {
+            if let Some(secs) = whole_written {
+                write(UDID, "02:00:00:00:00:03", secs);
+            }
+            let phones = paired.phones(&dir).await;
+            let found: Vec<_> = phones
+                .iter()
+                .map(|(udid, p)| (udid.as_str(), p.wifi_mac_address.as_str()))
+                .collect();
+            assert_eq!(found, [(UDID, mac)]);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

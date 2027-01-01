@@ -9,7 +9,7 @@ pub mod routes;
 mod udid;
 mod utils;
 pub use device_name::DeviceName;
-pub use udid::{canonical as canonical_udid, read_udid, read_udid_keys};
+pub use udid::{canonical as canonical_udid, read_udid, read_udid_keys, read_udid_map};
 pub use utils::revocation;
 
 use std::time::Duration;

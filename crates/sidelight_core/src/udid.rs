@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Deserializer};
 use std::borrow::Cow;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 /// Adds the hyphen after the first eight characters when `udid` is a bare 24-character hex identifier (as Windows
 /// reports modern iPhones and iPads), leaving its case and every other kind of identifier as they were.
@@ -18,16 +19,32 @@ pub fn read_udid<'de, D: Deserializer<'de>>(saved: D) -> Result<String, D::Error
     String::deserialize(saved).map(|udid| canonical(&udid).into_owned())
 }
 
-/// `read_udid` for a saved map by UDID.
+/// `read_udid` for a saved map by UDID. Of two entries for one device, `join` puts the bare one's into the other.
+pub fn read_udid_map<'de, D, M, V>(saved: D, join: impl Fn(&mut V, V)) -> Result<M, D::Error>
+where
+    D: Deserializer<'de>,
+    M: FromIterator<(String, V)>,
+    V: Deserialize<'de>,
+{
+    let mut joined = BTreeMap::new();
+    // Sorted, so the one with the hyphen comes first.
+    for (udid, value) in BTreeMap::<String, V>::deserialize(saved)? {
+        match joined.entry(canonical(&udid).into_owned()) {
+            Entry::Vacant(new) => drop(new.insert(value)),
+            Entry::Occupied(mut whole) => join(whole.get_mut(), value),
+        }
+    }
+    Ok(joined.into_iter().collect())
+}
+
+/// `read_udid_map`, keeping only the one with the hyphen.
 pub fn read_udid_keys<'de, D, M, V>(saved: D) -> Result<M, D::Error>
 where
     D: Deserializer<'de>,
-    M: Deserialize<'de> + IntoIterator<Item = (String, V)> + FromIterator<(String, V)>,
+    M: FromIterator<(String, V)>,
+    V: Deserialize<'de>,
 {
-    let kept = M::deserialize(saved)?.into_iter();
-    Ok(kept
-        .map(|(udid, value)| (canonical(&udid).into_owned(), value))
-        .collect())
+    read_udid_map(saved, |_, _| {})
 }
 
 /// Whether `a` and `b` name the same device, treating a bare 24-character hex UDID and its `8-16` hyphenated form as

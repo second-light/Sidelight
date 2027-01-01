@@ -24,6 +24,7 @@ use sidelight_core::{
     CURRENT_MAC_CLIENT_INFO, DeviceName, MobileProvision, canonical_udid, developer::Platform,
 };
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap},
     fmt,
     future::Future,
@@ -139,7 +140,35 @@ pub(crate) async fn kept_pairing(
     if bare == udid || !matches!(kept, Err(IdeviceError::UnexpectedResponse(_))) {
         return kept;
     }
-    ask(&bare).await.or(kept)
+    match ask(&bare).await {
+        Err(IdeviceError::UnexpectedResponse(_)) => kept,
+        answer => answer,
+    }
+}
+
+/// Puts the hyphen back in what an older Sidelight named by a UDID listed without it, in the data folder `data`: saved
+/// pairings (`plume_<udid>.plist`) and the records of what was last sent (`updates/<udid>`). One already there stays.
+pub fn hyphenate_saved(data: &Path) {
+    for (folder, start, end) in [
+        (data.to_owned(), "plume_", ".plist"),
+        (data.join("updates"), "", ""),
+    ] {
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let udid = name
+                .to_str()
+                .and_then(|n| n.strip_prefix(start)?.strip_suffix(end));
+            let Some(Cow::Owned(whole)) = udid.map(canonical_udid) else {
+                continue;
+            };
+            let to = folder.join(format!("{start}{whole}{end}"));
+            if !to.exists()
+                && let Err(e) = std::fs::rename(entry.path(), to)
+            {
+                log::warn!("What was saved for a device under an older name is out of reach: {e}");
+            }
+        }
+    }
 }
 
 /// The way to a phone through the device service. idevice's own waits for the service for ever.
@@ -1143,6 +1172,34 @@ mod tests {
 
     /// The app's own Info.plist decides which device it goes on: an Apple TV app may be marked only by its family, and
     /// an iPhone app may list the Apple TV's family too.
+    #[test]
+    fn what_was_saved_without_the_hyphen_is_renamed_unless_one_is_there() {
+        let stage = crate::Stage::new("hyphen").unwrap();
+        let data = stage.path();
+        let write = |file: &str, text: &str| {
+            let file = data.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        write("plume_00008110000000000000000A.plist", "a");
+        write("plume_00008110000000000000000B.plist", "old");
+        write("plume_00008110-000000000000000B.plist", "b");
+        write("updates/00008110000000000000000A/app.txt", "sent");
+        write("updates/other/app.txt", "other");
+        super::hyphenate_saved(data);
+        for (file, text) in [
+            ("plume_00008110-000000000000000A.plist", "a"),
+            ("plume_00008110-000000000000000B.plist", "b"),
+            ("plume_00008110000000000000000B.plist", "old"),
+            ("updates/00008110-000000000000000A/app.txt", "sent"),
+            ("updates/other/app.txt", "other"),
+        ] {
+            let found = std::fs::read_to_string(data.join(file));
+            assert_eq!(found.ok().as_deref(), Some(text), "{file}");
+        }
+        assert!(!data.join("plume_00008110000000000000000A.plist").exists());
+    }
+
     #[test]
     fn an_app_goes_on_its_own_kind_of_device_only() {
         let app = |platform: Option<&str>, families: &[u64]| {

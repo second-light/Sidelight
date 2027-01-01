@@ -1583,8 +1583,12 @@ pub(crate) mod tests {
     #[test]
     fn the_limit_waits() {
         let dir = scratch("limit");
-        let list = list_with(&dir, vec![followed("a", "U1"), followed("c", "U1")]);
-        AppUpdates::change(&list, |l| l.apps[1].page = "o/other".into()).unwrap();
+        let other = FollowedApp {
+            page: "o/other".into(),
+            original_id: "com.example.other".into(),
+            ..followed("c", "U1")
+        };
+        let list = list_with(&dir, vec![followed("a", "U1"), other]);
         let fake = Fake::default();
         let until = SystemTime::now() + Duration::from_secs(3600);
         *fake.answer.borrow_mut() = Some(Err(ReadError::Limit { until }));

@@ -588,6 +588,26 @@ mod tests {
         });
     }
 
+    /// Only a service that says no to both spellings has no pairing: one that stops answering isn't taken to say so.
+    #[test]
+    fn a_pairing_asked_for_and_not_answered_is_not_missing() {
+        run(async {
+            let at = free_address().await;
+            let listener = TcpListener::bind(at).await.unwrap();
+            let once = tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                drop(listener);
+                serve(socket, Vec::new(), How::Answering).await;
+            });
+            let service = UsbmuxdAddr::TcpSocket(at);
+            let udid = "00008110-001A2B3C4D5E6F70";
+            let answer = crate::device::kept_pairing(&service, udid).await;
+            let missing = matches!(answer, Err(idevice::IdeviceError::UnexpectedResponse(_)));
+            assert!(answer.is_err() && !missing);
+            once.abort();
+        });
+    }
+
     #[test]
     fn a_udid_listed_without_its_hyphen_is_given_one() {
         run(async {

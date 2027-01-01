@@ -3,8 +3,8 @@
 
 use std::{collections::BTreeMap, path::Path};
 
-use serde::{Deserialize, Serialize};
-use sidelight_core::read_udid_keys;
+use serde::{Deserialize, Deserializer, Serialize};
+use sidelight_core::read_udid_map;
 
 use crate::signer::team_identifier;
 use crate::{Bundle, Device, Error, InstalledCopy, PlistInfoTrait, SignerOptions, addons};
@@ -25,7 +25,16 @@ pub struct Kept {
 /// By the device's UDID, the last one put on it at the end.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(transparent)]
-struct Devices(#[serde(deserialize_with = "read_udid_keys")] BTreeMap<String, Vec<Kept>>);
+struct Devices(#[serde(deserialize_with = "read_devices")] BTreeMap<String, Vec<Kept>>);
+
+fn read_devices<'de, D: Deserializer<'de>>(
+    saved: D,
+) -> Result<BTreeMap<String, Vec<Kept>>, D::Error> {
+    read_udid_map(saved, |apps: &mut Vec<Kept>, mut others: Vec<Kept>| {
+        others.retain(|other| apps.iter().all(|kept| kept.copy.id != other.copy.id));
+        apps.splice(..0, others);
+    })
+}
 
 fn load(data: &Path) -> Devices {
     addons::kept(data, FILE)
@@ -185,6 +194,27 @@ mod tests {
         fs::write(dir.path().join(FILE), old).unwrap();
         let udids: Vec<_> = load(dir.path()).0.into_keys().collect();
         assert_eq!(udids, ["00008110-000000000000000A"]);
+    }
+
+    #[test]
+    fn apps_kept_under_both_spellings_are_joined() {
+        let dir = crate::Stage::new("installs").unwrap();
+        let kept = |original: &str, id: &str| {
+            let original_id = original.to_owned();
+            let copy = copy(id, "P", "N");
+            serde_json::to_string(&Kept { original_id, copy }).unwrap()
+        };
+        let (whole, bare) = (
+            [kept("new", "a"), kept("b", "b")].join(","),
+            [kept("old", "a"), kept("c", "c")].join(","),
+        );
+        let old = format!(
+            r#"{{"00008110000000000000000A":[{bare}],"00008110-000000000000000A":[{whole}]}}"#
+        );
+        fs::write(dir.path().join(FILE), old).unwrap();
+        let apps = on_device(dir.path(), "00008110-000000000000000A");
+        let apps: Vec<_> = apps.iter().map(|k| k.original_id.as_str()).collect();
+        assert_eq!(apps, ["c", "new", "b"]);
     }
 
     fn app(id: &str, program: &str, name: &str) -> Dictionary {

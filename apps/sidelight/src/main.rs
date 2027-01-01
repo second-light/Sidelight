@@ -137,7 +137,8 @@ fn main() -> iced::Result {
         }
     });
 
-    // Before anything reads the Auto Refresh list.
+    // Before anything reads what's saved for a device, or the Auto Refresh list.
+    sidelight_utils::hyphenate_saved(&defaults::get_data_path());
     let mend = sidelight_store::AccountStore::mend_refreshes_sync;
     let mended = sidelight_store::AccountStore::change(&remote::store_path(), mend);
     if let Err(e) = mended {

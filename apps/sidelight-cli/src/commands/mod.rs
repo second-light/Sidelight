@@ -115,11 +115,12 @@ pub fn data_folder() -> PathBuf {
     })
 }
 
-/// Signing alone works without one: only its notes of what is half-made are missing then.
+/// Signing alone works without one: only its notes of what is half-made, and its records of devices, are missing then.
 pub fn note_unfinished() {
     if let Some(data) = data_folder_if_any() {
         sidelight_utils::note_unfinished_in(&data);
         sidelight_utils::remove_unfinished();
+        sidelight_utils::hyphenate_saved(&data);
     }
 }
 

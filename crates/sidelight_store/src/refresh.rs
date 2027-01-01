@@ -28,6 +28,29 @@ pub struct RefreshDevice {
 }
 
 impl RefreshDevice {
+    /// Takes in what another entry for the same device holds: its apps, of one on both the copy renewed last, and what
+    /// this one lacks of how it's reached from anywhere.
+    pub(crate) fn join(&mut self, other: Self) {
+        for app in other.apps {
+            let same = |a: &&mut RefreshApp| {
+                a.path == app.path || (a.bundle_id.is_some() && a.bundle_id == app.bundle_id)
+            };
+            match self.apps.iter_mut().find(same) {
+                Some(kept) if app.scheduled_refresh > kept.scheduled_refresh => *kept = app,
+                Some(_) => {}
+                None => self.apps.push(app),
+            }
+        }
+        let (link, theirs) = (&mut self.remote, other.remote);
+        if link.address.is_none() {
+            (link.address, link.port) = (theirs.address, theirs.port);
+            link.last_reached = theirs.last_reached;
+        }
+        link.name = link.name.take().or(theirs.name);
+        link.typed_name = link.typed_name.take().or(theirs.typed_name);
+        link.system = link.system.take().or(theirs.system);
+    }
+
     /// Its name, or its kind when it gave none.
     pub fn shown_name(&self) -> &str {
         self.name.or_kind(self.apple_tv, self.tablet)
