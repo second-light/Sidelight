@@ -10,17 +10,21 @@ use tokio::io::AsyncWriteExt;
 
 const LAST: &str = "the last message";
 
-/// A program that runs until its input closes.
-fn program() -> Child {
+/// A program that runs until this is dropped.
+struct Program(Child);
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        let _ = self.0.wait();
+    }
+}
+
+fn program() -> Program {
     let name = if cfg!(windows) { "sort" } else { "cat" };
     let mut program = Command::new(name);
     program.stdin(Stdio::piped()).stdout(Stdio::null());
-    program.spawn().unwrap()
-}
-
-fn end(mut program: Child) {
-    drop(program.stdin.take());
-    program.wait().unwrap();
+    Program(program.spawn().unwrap())
 }
 
 /// What the other end reads once Sidelight has said its last message and hung up, a program having started before that.
@@ -40,14 +44,9 @@ async fn heard(connects: bool, ends_first: bool) -> std::io::Result<String> {
     drop(ours);
     theirs.set_read_timeout(Some(Duration::from_secs(3)))?;
     let mut heard = String::new();
-    if ends_first {
-        end(program);
-        theirs.read_to_string(&mut heard)?;
-    } else {
-        let read = theirs.read_to_string(&mut heard);
-        end(program);
-        read?;
-    }
+    let still_running = (!ends_first).then_some(program);
+    theirs.read_to_string(&mut heard)?;
+    drop(still_running);
     Ok(heard)
 }
 
@@ -75,6 +74,6 @@ async fn a_closed_port_is_free_again() {
     let program = program();
     drop(listener);
     let answered = TcpStream::connect_timeout(&address, Duration::from_secs(3)).is_ok();
-    end(program);
+    drop(program);
     assert!(!answered, "the program started still listens on it");
 }
