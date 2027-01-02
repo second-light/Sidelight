@@ -4,13 +4,14 @@
 use std::convert::Infallible;
 use std::net::IpAddr;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, StreamBody, combinators::BoxBody};
 use hyper::body::{Frame, Incoming};
 use hyper::header::{CONTENT_TYPE, HOST, ORIGIN};
+use hyper::http::request::Parts;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use rust_i18n::t;
@@ -48,11 +49,7 @@ pub enum Refusal {
 /// The checks every request passes before anything else (design, "Security"): the run's key, the page's own
 /// address as `Host` (and `Origin` when sent), and `X-Sidelight-Page` on anything that changes something, which a
 /// page on another site can't send without asking first (and asking is refused).
-pub fn check_request(
-    parts: &hyper::http::request::Parts,
-    key: &str,
-    hosts: &[String],
-) -> Result<(), Refusal> {
+pub fn check_request(parts: &Parts, key: &str, hosts: &[String]) -> Result<(), Refusal> {
     if parts.method == Method::OPTIONS {
         return Err(Refusal::NoAsking);
     }
@@ -118,7 +115,7 @@ pub struct Shared {
 pub const AWAKE: &str = "Sidelight is installing an app sent from a phone";
 
 pub fn awake() -> Arc<crate::awake::Lingering> {
-    crate::awake::Lingering::new(AWAKE, std::time::Duration::from_secs(180))
+    crate::awake::Lingering::new(AWAKE, Duration::from_secs(180))
 }
 
 /// Serves until the listener fails (the program ending).
@@ -127,7 +124,7 @@ pub async fn run(listener: TcpListener, shared: Arc<Shared>) {
         let shared = shared.clone();
         async move {
             loop {
-                tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+                tokio::time::sleep(Duration::from_secs(600)).await;
                 let old = upload::expire(&mut shared.upload.lock().unwrap(), Instant::now());
                 upload::let_go(old);
             }
@@ -171,8 +168,21 @@ fn refused(words: &str) -> Response<Body> {
     json(StatusCode::BAD_REQUEST, json!({ "error": words }))
 }
 
+/// A phone hears an answer only once its slice has all been taken: what is left of a refused one is read first. One
+/// that stops arriving isn't waited for.
 async fn answer(req: Request<Incoming>, shared: Arc<Shared>) -> Response<Body> {
-    let (parts, body) = req.into_parts();
+    const SLICE: usize = 16 << 20; // the page's
+    const QUIET: Duration = Duration::from_secs(10);
+    let (parts, mut body) = req.into_parts();
+    let answer = answer_to(parts, &mut body, shared).await;
+    if !answer.status().is_success() {
+        let mut rest = http_body_util::Limited::new(body, SLICE);
+        while let Ok(Some(Ok(_))) = tokio::time::timeout(QUIET, rest.frame()).await {}
+    }
+    answer
+}
+
+async fn answer_to(parts: Parts, body: &mut Incoming, shared: Arc<Shared>) -> Response<Body> {
     let hosts = shared.hosts.lock().unwrap().clone();
     let mut checked = check_request(&parts, &shared.key, &hosts);
     let keyed = parts
@@ -477,7 +487,7 @@ fn words() -> serde_json::Value {
 }
 
 /// A small JSON request body (4 KB at most); `null` if it isn't one.
-async fn read_json(body: Incoming) -> serde_json::Value {
+async fn read_json(body: &mut Incoming) -> serde_json::Value {
     let Ok(said) = http_body_util::Limited::new(body, 4096).collect().await else {
         return serde_json::Value::Null;
     };
@@ -485,7 +495,7 @@ async fn read_json(body: Incoming) -> serde_json::Value {
 }
 
 /// `POST /upload/start` with `{"name", "size"}`: a new upload, or the same file resumed.
-async fn start_upload(body: Incoming, shared: Arc<Shared>) -> Response<Body> {
+async fn start_upload(body: &mut Incoming, shared: Arc<Shared>) -> Response<Body> {
     if shared.progress.lock().unwrap().running {
         return refused(&t!("busy_phone_installing"));
     }
@@ -524,7 +534,7 @@ async fn start_upload(body: Incoming, shared: Arc<Shared>) -> Response<Body> {
 async fn slice(
     id: &str,
     range: Option<&str>,
-    body: Incoming,
+    body: &mut Incoming,
     shared: Arc<Shared>,
 ) -> Response<Body> {
     let found = shared
@@ -747,6 +757,51 @@ mod tests {
             );
         }
         assert_eq!(words["lang"], rust_i18n::locale().to_string());
+    }
+
+    /// Closed with some of it unread, the connection is cut, and the page loses what the answer says.
+    #[tokio::test]
+    async fn a_refused_slice_is_read_to_its_end_so_the_answer_arrives() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        const SLICE: usize = 16 << 20;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut slot = None;
+        let size = 3 * SLICE as u64;
+        upload::start(&mut slot, "Tiny.ipa", 9, || None).unwrap();
+        slot.as_mut().unwrap().size = size; // past the cap the tests have
+        let id = slot.as_ref().unwrap().id.clone();
+        tokio::spawn(run(
+            listener,
+            Arc::new(Shared {
+                key: KEY.into(),
+                hosts: Mutex::new(hosts()),
+                upload: Mutex::new(slot),
+                progress: Mutex::new(Progress::default()),
+                questions: Default::default(),
+                awake: awake(),
+            }),
+        ));
+        let from = |at: usize| format!("bytes {at}-{}/{size}", at + SLICE - 1);
+        for (id, range, key, status) in [
+            (id.as_str(), from(SLICE), KEY, "409"), // not where the last one ended
+            (&id, from(3 * SLICE), KEY, "400"),     // past the file's end
+            ("another", from(0), KEY, "404"),
+            (&id, from(0), "wrong", "403"),
+        ] {
+            let mut phone = tokio::net::TcpStream::connect(address).await.unwrap();
+            let head = format!(
+                "PUT /upload/{id} HTTP/1.1\r\nHost: 100.64.0.1\r\nX-Sidelight-Key: {key}\r\nX-Sidelight-Page: 1\r\nContent-Range: {range}\r\nContent-Length: {SLICE}\r\nConnection: close\r\n\r\n"
+            );
+            phone.write_all(head.as_bytes()).await.unwrap();
+            let sent = phone.write_all(&vec![0; SLICE]).await;
+            let mut answer = String::new();
+            let read = phone.read_to_string(&mut answer).await;
+            assert!(
+                answer.starts_with(&format!("HTTP/1.1 {status}")),
+                "{status}: {answer:?}, sending {sent:?}, reading {read:?}"
+            );
+        }
     }
 
     #[test]
