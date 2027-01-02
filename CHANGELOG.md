@@ -9,6 +9,10 @@ Newest first. Most entries link to the document that explains how the change wor
   its hyphen, so Sidelight could fail to find the device on the developer account, try to register it again without the
   hyphen, or reject a profile that listed it. The hyphen is now put back as soon as a device is listed, so pairing by
   code, saved apps and the log treat it the same, and records saved without it are still found.
+- **Windows: a connection closes when Sidelight closes it.** Any program Sidelight started, even a web page opening,
+  could hold its open connections too, and cut them when it ended. Pairing by code could then look failed on the iPhone
+  after it had worked in Sidelight.
+- **Install from your phone: a refused upload says why.** The page could lose the computer's answer and keep trying.
 
 ## [1.6.1] - 2027-01-01
 
