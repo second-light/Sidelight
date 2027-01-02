@@ -2,7 +2,7 @@
 
 Newest first. Most entries link to the document that explains how the change works.
 
-## [Unreleased]
+## [1.6.2] - 2027-01-02
 
 ### Fixed
 - **Windows: modern iPhones and iPads register and match provisioning profiles.** Windows reports their UDID without
